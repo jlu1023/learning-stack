@@ -21,4 +21,4 @@ Issues and pull requests are welcome. A few house rules keep the plugin easy to 
 - Skills live in `plugin/skills/<name>/SKILL.md`; the teaching rules are in `method`. If a rule changes, change it there and keep the other skills pointing at it.
 - British English, day-month-year dates in prose, ISO dates in frontmatter. No em dashes anywhere (use a colon, comma or full stop).
 - No personal data, course codes, institution names or copyrighted course material in examples or tests. Example content is synthetic.
-- Integrity rules (INTEGRITY.md) are not optional: hints before answers, exercises cited not solved, past papers for format only.
+- Integrity rules (INTEGRITY.md) are not optional: hints before answers, exercises cited not solved, past papers never taught from or solved (only mirrored with new numbers, or sat as your own timed mocks).
