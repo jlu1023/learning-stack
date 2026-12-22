@@ -16,6 +16,10 @@ A primer is a `type: moc` note with `primer: true`, `course:` and `unit:` (the
 number) in frontmatter, saved in the unit's module folder. Being a moc, it is never
 a graph node. A unit is started once any of its nodes has a lock-in or review
 attempt (`last_quizzed`), so a failed first attempt counts as started.
+
+A unit whose nodes all sit in on-request modules (module MOC `on_request: true`)
+carries `on_request: true`. A unit mixing flagged and unflagged nodes is not
+flagged, since `next` can still land in it; it carries `on_request_nodes`.
 """
 from __future__ import annotations
 
@@ -161,7 +165,12 @@ class CourseUnits:
         u = self.units[k]
         states = [read_state(self.v, n, progress) for n in u.nodes]
         hits = primers.get(k, [])
+        flagged = sum(1 for n in u.nodes if self.cg.is_on_request(n))
         return {"unit": k, "name": u.name, "title": u.title, "nodes": len(u.nodes),
+                # flagged only when every node is in an on-request module; a mixed unit
+                # is not (next can land in it) and says how many of its nodes are flagged
+                "on_request": bool(u.nodes) and flagged == len(u.nodes),
+                **({"on_request_nodes": flagged} if 0 < flagged < len(u.nodes) else {}),
                 "started": any(s.last_quizzed for s in states),
                 "primer": hits[0][:-3] if len(hits) == 1 else None,
                 **({"primer_conflict": [h[:-3] for h in hits]} if len(hits) > 1 else {})}
@@ -195,7 +204,7 @@ class CourseUnits:
         for n in u.nodes:
             note, s = self.v.note(n), read_state(self.v, n, progress)
             nodes.append({"name": note.name, "type": note.type, "module": cg.module_of[n],
-                          "section": note.fm.get("section"),
+                          "on_request": cg.is_on_request(n), "section": note.fm.get("section"),
                           "mastery": s.mastery, "last_quizzed": s.to_json()["last_quizzed"]})
         return {
             **self._brief(k, primers, progress),

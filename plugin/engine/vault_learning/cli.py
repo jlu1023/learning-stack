@@ -2,7 +2,7 @@
 
   roadmap [COURSE|all] [--dry-run] [--no-validate]   generate roadmaps into the vault
   graph COURSE                                       course graph as JSON (for /teach)
-  next COURSE                                        next node to teach (JSON)
+  next COURSE                                        next node to teach, never from an on-request module (JSON)
   due [COURSE|mixed] [--limit N]                     due reviews (with each one's newest held_as) and Error Log redos (JSON)
   show NOTE                                          learner state of one note and its newest held_as lines (JSON)
   record NOTE --result pass|fail [--confidence 1-5] [--cue CUE] [--stage 1-4]
@@ -247,7 +247,7 @@ def graph_json(v: Vault, code: str) -> dict:
         nodes.append({
             "name": note.name, "path": n, "type": note.type, "module": cg.module_of[n],
             "section": note.fm.get("section"), "lecture": note.fm.get("lecture"),
-            "unit": units.unit_of.get(n), "order": pos[n],
+            "unit": units.unit_of.get(n), "on_request": cg.is_on_request(n), "order": pos[n],
             "prereqs": [cg.name(p) for p in sorted(cg.G.predecessors(n), key=pos.get)],
             "external_prereqs": [p[:-3] for p in sorted(cg.ext.get(n, ()))],
             "dependents": [cg.name(p) for p in sorted(cg.G.successors(n), key=pos.get)],
@@ -262,18 +262,25 @@ def graph_json(v: Vault, code: str) -> dict:
 
 
 def next_node(v: Vault, code: str) -> dict:
+    """The next node to teach. A node in an on-request module (module MOC
+    `on_request: true`) is never picked, and counts as satisfied when it is
+    another node's prerequisite."""
     g = graph_json(v, code)
     by = {n["name"]: n for n in g["nodes"]}
     # proofs are learned on the proof track, so they are never taught as nodes or block one
     proof = lambda n: "proof_state" in n  # noqa: E731
-    ok = lambda n: proof(n) or LEVELS.index(n["state"]["mastery"]) >= 1  # noqa: E731
-    elig = [n for n in g["nodes"] if n["state"]["mastery"] == "unseen" and not proof(n)
-            and all(ok(by[p]) for p in n["prereqs"])]
+    ok = lambda n: proof(n) or n["on_request"] or LEVELS.index(n["state"]["mastery"]) >= 1  # noqa: E731
+    unseen = [n for n in g["nodes"] if n["state"]["mastery"] == "unseen" and not proof(n)]
+    candidates = [n for n in unseen if not n["on_request"]]
+    elig = [n for n in candidates if all(ok(by[p]) for p in n["prereqs"])]
     if not elig:
-        blocked = [n for n in g["nodes"] if n["state"]["mastery"] == "unseen" and not proof(n)]
-        return {"course": code, "next": None,
-                "reason": "no unseen node has all its prerequisites at learning or better" if blocked
-                          else "every node is at learning or better"}
+        if candidates:
+            reason = "no unseen node has all its prerequisites at learning or better"
+        elif unseen:
+            reason = "every node outside on-request modules is at learning or better"
+        else:
+            reason = "every node is at learning or better"
+        return {"course": code, "next": None, "reason": reason}
     lectures = [n["lecture"] for n in elig if isinstance(n["lecture"], int)]
     if lectures:
         top = max(lectures)

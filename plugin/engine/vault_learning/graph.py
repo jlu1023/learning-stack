@@ -101,6 +101,9 @@ class Module:
     folder: str
     moc_rel: str | None
     notes: list[str] = field(default_factory=list)
+    # `on_request: true` in the module MOC: studied only when the learner asks for it,
+    # so `next` never picks its nodes and treats them as satisfied prerequisites
+    on_request: bool = False
 
     @property
     def title(self) -> str:
@@ -136,6 +139,7 @@ class CourseGraph:
         self.roadmap_rel = f"{self.prefix}{code} Roadmap.md"
         self.gaps = Gaps()
         self.modules: list[Module] = []
+        self.on_request_modules: set[str] = set()   # folders whose MOC has on_request: true
         self.module_of: dict[str, str] = {}
         self.kind: dict[str, str] = {}
         self.proof_of: dict[str, str] = {}          # proof rel -> theorem rel (in course)
@@ -177,6 +181,10 @@ class CourseGraph:
             return None
         return hits[0]
 
+    def is_on_request(self, rel: str) -> bool:
+        """True for a course note in a module whose MOC has `on_request: true`."""
+        return self.module_of.get(rel) in self.on_request_modules
+
     def fold(self, rel: str) -> str:
         return self.proof_of.get(rel, rel)
 
@@ -187,7 +195,10 @@ class CourseGraph:
                          key=lambda f: (module_number(f), f))
         for f in folders:
             moc = f"{self.prefix}{f}/{f}.md"
-            self.modules.append(Module(f, moc if v.exists(moc) else None))
+            has_moc = v.exists(moc)
+            self.modules.append(Module(f, moc if has_moc else None,
+                                       on_request=has_moc and v.note(moc).fm.get("on_request") is True))
+        self.on_request_modules = {m.folder for m in self.modules if m.on_request}
         mod_by_folder = {m.folder: m for m in self.modules}
 
         for rel, note in sorted(v.notes.items()):
