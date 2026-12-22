@@ -73,6 +73,12 @@ A prerequisite-first order within each module, in the course's module order. Pla
 2. Inclusion-Exclusion (proof: Proof - Inclusion-Exclusion)
 3. Complement Counting
 
+## Concept grill
+
+The final stage, for the whole course: rapid-fire questions on concepts only (definitions, hypotheses, when to use which, true or false with a one-line reason, telling look-alikes apart). No computations and no proofs. Run it with `/learn:quiz COURSE101 grill`.
+
+Ready to grill: 0 of 3 nodes (learning or above; proofs and examples are not counted).
+
 ## Connections to other courses
 
 ### Prerequisites from other courses

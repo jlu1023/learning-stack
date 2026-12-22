@@ -148,6 +148,8 @@ never edit, move or rename its files; the engine refuses to write outside this f
   (path relative to the library), `source_anchor:` and `source_hash:` (from `library-scan`).
 - Learner state on cards is written only by the engine's `record` command. A card named
   `Proof - <Card>` is a proof: it is practised on the proof track (`proofs`, `record --stage`).
+  `Courses/_learning/record-log.csv` (every attempt) and `relearn.csv` (the relearn list) are
+  written only by the engine too.
 - Exercise sets, problem sheets and past papers (flagged by `library-scan`) are cited,
   never solved: their cards set `cite_only: true` and hold no answer.
 - Links: {link_rule}
@@ -174,8 +176,8 @@ human_authored: true
 # Teaching Style
 
 Your own preferences for how you are taught. Empty means the method's defaults apply
-(definition first, examples, consequences, then theorems; three spaced passes; at most
-three ideas per session). The plugin's `vault-template/Courses/_learning/Teaching Style.md`
+(definition first, examples, consequences, then theorems; three spaced passes; one or
+two arcs of linked ideas, or at most three separate ones, per session). The plugin's `vault-template/Courses/_learning/Teaching Style.md`
 has a full version with per-course examples to copy from.
 """,
     "Courses/_learning/Error Log.md": """---
