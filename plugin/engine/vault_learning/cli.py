@@ -34,6 +34,7 @@ from pathlib import Path
 from .graph import (CourseGraph, canonical_code, course_moc_rel, course_of, course_spec, in_any_course,
                     kind_of, roadmap_courses)
 from .history import CUES, append_log, last_cues, read_log, stats
+from .schedule import exam_cap, exams_ahead, read_exams
 from .index import write_index
 from .primer_check import check_all
 from .proofs import apply_proof_result, proofs_due, read_proof_progress, read_proof_state, write_proof_state
@@ -345,7 +346,8 @@ def due_items(v: Vault, which: str | None, today: dt.date, limit: int) -> dict:
         if when <= today and (mixed or e.get("course", "").upper() == which.upper()):
             redos.append(e)
     out = {"date": today.isoformat(), "due": items[:limit] if limit else items,
-           "due_total": len(items), "capped": capped, "redos": redos}
+           "due_total": len(items), "capped": capped, "redos": redos,
+           "exams": [e for e in exams_ahead(v, today) if mixed or e["course"] in courses]}
     if problems:
         out["error_log_problems"] = problems
     return out
@@ -527,8 +529,10 @@ def record_json(v: Vault, name: str, result: str, today: dt.date, stage: int | N
 
 
 def record_result(v: Vault, rel: str, passed: bool, today: dt.date, stage: int | None = None,
-                  confidence: int | None = None, cue: str | None = None, source: str = "cli") -> dict:
-    """Apply one result to the note at `rel` and log the attempt in record-log.csv."""
+                  confidence: int | None = None, cue: str | None = None, source: str = "cli",
+                  exams: dict | None = None) -> dict:
+    """Apply one result to the note at `rel`, move the next review before the course's
+    exam if needed (schedule.py) and log the attempt in record-log.csv."""
     note = v.note(rel)
     is_proof = kind_of(note) == "proof"
     if is_proof and stage is None:
@@ -540,15 +544,18 @@ def record_result(v: Vault, rel: str, passed: bool, today: dt.date, stage: int |
     if cue is not None and cue not in CUES:
         raise EngineError(f"--cue must be one of {', '.join(CUES)}, not '{cue}'")
     course = course_of(rel)
+    exam = (read_exams(v) if exams is None else exams).get(course) if course else None
     if is_proof:
         before = read_proof_state(v, rel)
         after = apply_proof_result(before, passed, stage, today)
+        after.proof_review, capped = exam_cap(after.proof_review, today, exam, rel)
         where = write_proof_state(v, rel, after)
         lvl, rung, last, due, review = (before.proof_level, before.proof_stage, before.proof_last,
                                         before.proof_review, after.proof_review)
     else:
         before = read_state(v, rel)
         after = apply_result(before, passed, today, confidence)
+        after.review, capped = exam_cap(after.review, today, exam, rel)
         where = write_state(v, rel, after)
         lvl, rung, last, due, review = (before.mastery, before.review_interval, before.last_quizzed,
                                         before.review, after.review)
@@ -557,7 +564,7 @@ def record_result(v: Vault, rel: str, passed: bool, today: dt.date, stage: int |
                    "confidence": confidence, "stage": stage, "level_before": lvl, "rung_before": rung,
                    "gap_days": (today - last).days if last else None,
                    "was_due": int(bool(due and due <= today)), "review_after": review.isoformat(),
-                   "exam_capped": 0, "source": source, "cue": cue})
+                   "exam_capped": int(capped), "source": source, "cue": cue})
     out = {"note": rel, "result": "pass" if passed else "fail"}
     if is_proof:
         out["stage"] = stage
@@ -566,4 +573,6 @@ def record_result(v: Vault, rel: str, passed: bool, today: dt.date, stage: int |
         out["confidence"] = confidence
     if cue:
         out["cue"] = cue
+    if capped:
+        out["exam_capped"] = f"review moved before the {course} exam ({exam.isoformat()})"
     return out

@@ -214,6 +214,23 @@ How the learner holds each card, in their own words, appended by `/learn:teach` 
 
 ## Entries
 """,
+    "Courses/_learning/Timetable.md": """---
+title: "Timetable"
+type: reference
+---
+
+# Timetable
+
+When each exam is. The engine reads the first date in the Exam cell (`2026-05-20` or
+`20 May 2026`): a review that would land in the last two days before the exam, or after
+it, is moved into the week before. A cell with no date changes nothing. Add a table of
+which unit each course covers each week too, if you like: the week-ahead overview reads it.
+
+## Exams
+
+| Course | Exam |
+|---|---|
+""",
     "Courses/_learning/progress.md": """---
 title: "progress"
 type: reference
