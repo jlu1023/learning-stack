@@ -110,7 +110,7 @@ body.no-rail #rail { display: none; }
 .composer-row:focus-within { border-color: var(--text); }
 .prompt { top: 10px; }
 #composer.busy .prompt { animation: pulse .7s infinite alternate; }
-#input { display: block; width: 100%; resize: none; max-height: 40vh; border: 0; outline: 0; padding: 0; background: none; color: var(--text); font-family: var(--font); font-size: var(--size); line-height: 1.5; }
+#input { display: block; width: 100%; resize: none; max-height: min(12em, 25vh); overflow-y: auto; border: 0; outline: 0; padding: 0; background: none; color: var(--text); font-family: var(--font); font-size: var(--size); line-height: 1.5; }
 body.dragging .composer-row { border-color: var(--accent); border-style: dashed; }
 #attachments { display: flex; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s2); }
 #attachments:empty { display: none; }
