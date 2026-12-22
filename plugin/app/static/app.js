@@ -312,7 +312,7 @@ function renderBusy() {
   $('#composer').classList.toggle('busy', c.busy);
   if (state.current !== 'home') renderStrip();
 }
-const hintFor = tab => tab ? (tab.course ? `/learn:teach ${tab.course} next · /learn:quiz ${tab.course} · /clear · About for more` : '/learn:quiz mixed · /learn:primer week · /clear · About for more') : '';
+const hintFor = tab => tab ? (tab.course ? `/learn:teach ${tab.course} next · /learn:quiz ${tab.course} [mock] · /clear · About` : '/learn:quiz mixed · /learn:primer week · /clear · About for more') : '';
 
 // Grows with the text up to the CSS max-height (about 8 lines, never over a quarter of the window), then scrolls inside, so the question above stays in view.
 function autosize() { const t = $('#input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, parseFloat(getComputedStyle(t).maxHeight) || innerHeight * 0.25) + 'px'; }
