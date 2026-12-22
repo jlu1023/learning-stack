@@ -13,7 +13,7 @@ status: growing
 
 # {{title}}
 
-Name the file `<CODE> <Lecture|Week|Chapter|Module> <N> Overview - <Title>`. At most 250 words outside the diagram; `/learn:primer` writes these for you and `check-primer` lints them.
+Name the file `<CODE> <Lecture|Week|Chapter|Module> <N> Overview - <Title>`. At most 500 words outside the diagram; `/learn:primer` writes these for you and `check-primer` lints them.
 
 **The question:** the question this unit answers.
 

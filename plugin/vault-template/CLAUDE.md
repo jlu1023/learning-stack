@@ -8,7 +8,7 @@ This vault holds course notes in small linked pieces, plus the learner's progres
 - **Learner state is written only by the engine** (`record`), never by hand. See Learner state below.
 - Never rewrite a `human_authored: true` note without asking.
 - Never put copyrighted material into notes wholesale: notes are in your own words, with `section:` pointing at the source. Exercises the source leaves to the reader stay unsolved (see INTEGRITY.md in the repository).
-- Past exam papers are never teaching material. A course's Exam Profile may record how the course is examined (style), never what was asked.
+- Past exam papers are never teaching material, and their solutions are never used. A course's Exam Profile may record how the course is examined (style), never what was asked. Quizzes may mirror a past-paper question with new numbers, and full papers stay the learner's own timed mocks (the `method` skill, Integrity).
 - Do not touch `.obsidian/`. Do not run `git` here unless the owner asks.
 
 ## Folders
@@ -21,7 +21,8 @@ This vault holds course notes in small linked pieces, plus the learner's progres
 | Generated roadmap | `Courses/<CODE>/<CODE> Roadmap.md` (never hand-edit) |
 | Unit primer | `Courses/<CODE>/<N> <Module>/<CODE> <Unit> <N> Overview - <Title>.md` |
 | Exam Profile | `Courses/<CODE>/<CODE> Exam Profile.md` |
-| Learning files | `Courses/_learning/` (Learner Profile, Teaching Style, Error Log, Proof Log, Learner Model, Review Queue, Timetable, Week Ahead, progress, sessions/) |
+| Mock exam bank | `Courses/<CODE>/<CODE> Mock Questions.md` (written only by `/learn:quiz <CODE> mock build`) |
+| Learning files | `Courses/_learning/` (Learner Profile, Teaching Style, Error Log, Proof Log, Learner Model, Review Queue, Timetable, Week Ahead, progress, sessions/; `record-log.csv` and `relearn.csv`, written only by the engine) |
 | Raw material | `Sources/courses/<CODE>/` (slides, notes, PDFs), `Sources/transcripts/` (lecture transcripts): both excluded from git |
 | Unsorted capture | `Inbox/` |
 | Operation log, index | `_meta/log.md` (appended), `_meta/Vault Index.md` (generated) |
@@ -104,7 +105,7 @@ proof_solo: 0                                    # consecutive solo (stage 4) pa
 - Headings with mathematics wrap it: `# AM $\geq$ GM`.
 - Use `\varepsilon`, `\varphi`, `\mathbb{R}` for number sets, `\mathcal{F}` for script letters, and `\mid` in set-builder notation: `$\{x \in \mathbb{R} \mid x > 0\}$`.
 - Never put mathematics in code blocks.
-- Chat replies are different: a terminal cannot render LaTeX, so maths in chat is plain text or Unicode.
+- Chat replies are different: maths in chat is LaTeX where the front end renders it (Study Desk), and plain text or Unicode in a terminal, which cannot.
 
 ## Dates
 
@@ -135,9 +136,10 @@ Never invent a new tag; add it here first.
 
 ## Roadmaps and primers
 
-- `<CODE> Roadmap.md` (`generated: true`) holds the course map, the spine, a suggested order, links to other courses and the data gaps. Module MOCs carry a generated diagram between `%% roadmap:start %%` and `%% roadmap:end %%`; the course MOC carries one link line between the same markers. Never edit between the markers: the generator overwrites them and leaves everything else alone.
+- `<CODE> Roadmap.md` (`generated: true`) holds the course map, the spine, a suggested order ending with the Concept grill (the course's last stage), links to other courses and the data gaps. Module MOCs carry a generated diagram between `%% roadmap:start %%` and `%% roadmap:end %%`; the course MOC carries one link line between the same markers. Never edit between the markers: the generator overwrites them and leaves everything else alone.
 - Rerun `/learn:roadmap <COURSE>` after adding notes (`/learn:ingest` does it as its last step).
 - A primer is a `type: moc` note with `primer: true`, `course:` and `unit:`, linked from its module MOC by an `Overview:` line outside the markers. Its format is in the `method` skill; `check-primer` lints it.
+- A module MOC with `on_request: true` in its frontmatter marks a module studied only when the learner asks for it: `next` never picks its notes, and `/learn:teach <CODE> <module>` still teaches it.
 - Courses listed under `reference_courses` in `vault-learning.yaml` get no roadmap; their notes appear only as external prerequisites.
 
 ## Working style

@@ -46,13 +46,17 @@ A failed recall in pass 2 or 3 drops the note back to pass 1. I can say `pass 1`
 
 **Scaffold first, then fade:** a multi-step problem or proof of a kind I have not done before starts scaffolded (you name each step, I do it, one per turn). Next time I name the steps, then solve. Then I solve alone. Fade only after a clean attempt.
 
-**Session length:** at most 3 nodes and 30 to 45 minutes.
+**Arcs:** notes that form one line of reasoning are taught together as one arc, with no limit on the number of notes when they are similar or overlap; unrelated notes are never added to fill one. One message with a prediction at each joint, then the resolutions and full statements, then one combined lock-in with at least one question per note. Each note is still recorded on its own question, and only a missed note is retried. A note that stands alone is taught alone. Every teaching message opens with where we are (the unit, notes done out of the plan, what is next).
+
+**Lecture diagrams:** when a note has a diagram, show it while teaching that idea without my asking; in a quiz or review, only after I have answered.
+
+**Session length:** one or two arcs, or at most 3 separate notes, and 30 to 45 minutes.
 
 ## Probes
 
 - Bracket each prerequisite strand: start near the top of what the target needs, jump up when I answer confidently with a reason, and narrow in when I miss, until each strand has a floor and a ceiling.
 - Ask each node at the level it would be quizzed at: the exact statement and the role of each condition, not just a recognisable phrase.
-- A right answer without a reason counts as the edge, not as known. "I don't know" is always a valid answer.
+- A right answer without a reason, or at low confidence, counts as the edge, not as known. "I don't know" is always a valid answer.
 
 ## Proof track
 
@@ -67,12 +71,25 @@ Proofs are learned, not recalled: lock-ins and `/learn:quiz` never ask me to wri
 
 - Short turns and fast feedback: one rung per turn.
 - Fewer, harder problems over many easy ones.
+- **Confidence: low, mid or high,** not a finer scale. I may type a number after the letter (`B4`): 1 or 2 is low, 3 or 4 mid, 5 high.
+- **Multiple choice in chat:** each option on its own line with a bold letter, no descriptions, a blank line between questions.
+- **Maths in chat** is LaTeX where the app renders it, plain text or Unicode in a terminal. Notes stay LaTeX.
+
+## Reviews
+
+- **Recent first:** what I learnt or last reviewed most recently comes first, and recent mistakes lead, so learning feeds straight into recall. The point is keeping to the spaced plan (1, 3, 7, 21, 60 days), not recency for its own sake.
+- **About one question in four is long overdue:** something untouched for about two weeks may still be known, so it stays in the reviews, mixed across topics, however old. What I then miss goes to relearning in `/learn:teach`.
+- **No repeats from yesterday:** something I passed yesterday, even at low confidence, waits a day. At most 2 of yesterday's misses go in a batch, each in a clearly different form. Something I first learnt yesterday still comes back today.
+- **"I need to relearn that":** its questions stop coming up in reviews until I have relearnt and passed it in `/learn:teach <course> relearn`. Tell me which notes you took out.
+- **Concept grill and mocks:** the last stage of a course is the concept grill (`/learn:quiz <course> grill`). When ordinary questions get too easy, `/learn:quiz <course> mock` sets long exam-style questions from a bank built only when I ask (`mock build`).
 
 ## Course overrides
 
 Courses differ, so each course can have its own style here, overriding the default ladder for that course only. Draft each one from the course's Exam Profile (the kinds of question and skill the exam rewards, and how answers are marked) and add it once you have checked it.
 
 **Style, not topics.** Past papers are not a guide to which topics will come up, since examiners often set unfamiliar questions. Overrides shape *how* a course is taught and marked, never *what* is skipped: every syllabus topic is taught in full.
+
+**Past papers are my own practice.** They are never taught from and their solutions are never shown. Quizzes, pass 3 and unit tests may mirror a past-paper question with the numbers, parameters, functions or spaces changed (never the paper's own numbers), labelled "(past-paper style)". Full papers are my timed mocks, for time management. Delete this paragraph if my institution's rules do not allow it.
 
 The three examples below show the three common shapes. Rename the headings to your course codes, or delete them.
 
