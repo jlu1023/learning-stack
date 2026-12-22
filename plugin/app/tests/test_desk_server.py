@@ -197,6 +197,27 @@ def test_the_page_names_the_plugins_real_commands_and_nothing_else():
         assert bare not in pages
 
 
+# ---------------------------------------------------------------- morning review
+def test_morning_review_settings_fall_back_to_the_defaults():
+    m = desk_server.morning_options
+    assert m(None) == m({}) == m("yes") == {"command": "/learn:quiz mixed 20", "from": "05:00"}
+    assert m(False) is None
+    assert m({"command": "/learn:quiz COURSE101 8", "from": "6:30"}) == {"command": "/learn:quiz COURSE101 8", "from": "06:30"}
+    for bad in ({"command": "quiz"}, {"command": "/a\n/b"}, {"command": "/" + "x" * 300}, {"from": "25:00"},
+                {"from": "7"}, {"from": 7}):
+        assert m(bad) == desk_server.MORNING, bad
+
+
+def test_config_tells_the_page_about_the_morning_review_and_dictation(running, client, vault, tmp_path):
+    cfg = client.get_json("/api/config")
+    assert cfg["morning"] == desk_server.MORNING and isinstance(cfg["voice"], bool)
+    r = start(vault, tmp_path / "data2", morning=False)
+    try:
+        assert r.client.get_json("/api/config")["morning"] is None
+    finally:
+        finish(r)
+
+
 # ---------------------------------------------------------------- tabs
 def test_tabs_are_the_courses_then_general():
     tabs = build_tabs(["XX201", "YY202"])

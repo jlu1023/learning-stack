@@ -228,8 +228,58 @@ async function loadOverview(refresh = false) {
   await syncTabs();
   renderRail();
   if (state.current === 'home') renderHome(); else { renderHead(); renderSidePanes(); }
+  if (state.morningNote) {   // keep the morning brief in step until fresh numbers arrive
+    state.morningNote.textContent = morningBrief();
+    if (!state.overview.loading) state.morningNote = null;
+  }
   if (state.overview.loading) setTimeout(loadOverview, 2500);
 }
+
+// ------------------------------------------------------------ morning review
+// The first time the app is opened or brought forward on a new day (from the study day's start, 05:00 unless
+// config.json says otherwise), the General tab opens with the review command typed in and a short brief of what
+// is due. Nothing is sent: Enter starts it. Never while a reply is running, and never over a half-typed message.
+// The daily task (windows/register_morning.ps1) only opens or raises the window; this does the rest.
+const MORNING_KEY = 'studydesk.morning';
+const localDay = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
+
+function morningBrief() {
+  const o = state.overview;
+  if (o.due_total == null) return o.loading || !o.built ? 'Morning review. Reading your notes…' : 'Morning review.';
+  const per = state.tabs.filter(t => t.course && o.courses[t.course]?.due).map(t => `${t.label} ${o.courses[t.course].due}`);
+  const lines = [o.due_total
+    ? `Morning review: ${o.due_total} due${per.length ? ` (${per.join(', ')})` : ''}${o.stale_total != null ? ', most recent first' : ''}.`
+    : `Morning review: nothing ${o.stale_total ? 'fresh ' : ''}is due today.`];
+  if (o.stale_total) lines.push(`${o.stale_total} long overdue, after those: about one question in four comes from these.`);
+  if (o.exams?.length) lines.push(examsText(o.exams));
+  if (o.due_total || o.stale_total) lines.push('Press Enter to start.');
+  return lines.join('\n');
+}
+
+function morning() {
+  const m = state.config.morning, tab = state.tabs.find(t => !t.course);
+  if (!m || !tab || location.search === '?demo') return;
+  const [h, min] = m.from.split(':').map(Number), now = new Date();
+  if (now.getHours() * 60 + now.getMinutes() < h * 60 + min) return;
+  let last = null;
+  try { last = localStorage.getItem(MORNING_KEY); } catch { /* storage blocked: then it shows on every open */ }
+  if (last === localDay()) return;
+  if (Object.values(state.chats).some(c => c.busy)) return;
+  if (state.current !== 'home' && $('#input').value.trim()) return;
+  try { localStorage.setItem(MORNING_KEY, localDay()); } catch { /* as above */ }
+  show(tab.id);
+  const c = chat(tab.id);
+  if (!$('#input').value.trim()) { $('#input').value = m.command; autosize(); }
+  c.log.querySelector('.empty')?.remove();
+  state.morningNote = el('div', 'msg note');
+  c.log.append(state.morningNote);
+  state.morningNote.textContent = morningBrief();
+  loadOverview(true);   // a window left open overnight still holds yesterday's numbers
+  $('#input').focus();
+  $('#desk').scrollTop = $('#desk').scrollHeight;
+}
+addEventListener('focus', morning);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) morning(); });
 
 // ------------------------------------------------------------ desk
 function show(id) {
@@ -799,6 +849,7 @@ $('#about').addEventListener('click', e => { if (e.target.id === 'about') $('#ab
     a.append(p); c.log.append(u, a); enhance(p);
   }
   loadOverview();
+  morning();
   // Windows only: an app window resets its icon when the page loads, so ask for the sharp one afterwards.
   for (const delay of [800, 3000]) setTimeout(() => api('/api/window-icon', { method: 'POST' }).catch(() => {}), delay);
 })();

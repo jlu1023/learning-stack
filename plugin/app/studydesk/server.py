@@ -81,6 +81,28 @@ def default_data_dir(env=None, platform: str | None = None, home: Path | None = 
     return (Path(base) if base else home / ".local" / "share") / "study-desk"
 
 
+MORNING = {"command": "/learn:quiz mixed 20", "from": "05:00"}
+
+
+def morning_options(value) -> dict | None:
+    """The morning review's settings from `"morning"` in config.json: `false`
+    turns it off; otherwise a command (one line, starting with /) and the time
+    the study day starts ("HH:MM"), each falling back to the default."""
+    if value is False:
+        return None
+    value = value if isinstance(value, dict) else {}
+    out = dict(MORNING)
+    command = value.get("command")
+    if isinstance(command, str) and command.strip().startswith("/") and len(command) <= 200 \
+            and not re.search(r"[\r\n]", command):
+        out["command"] = command.strip()
+    start = value.get("from")
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", start) if isinstance(start, str) else None
+    if m and int(m.group(1)) < 24 and int(m.group(2)) < 60:
+        out["from"] = f"{int(m.group(1)):02d}:{m.group(2)}"
+    return out
+
+
 def build_tabs(courses) -> list[dict]:
     """One tab per course, in the engine's order, then a General tab."""
     tabs = []
@@ -618,7 +640,7 @@ class Desk:
 
     def __init__(self, folder, data, port: int = DEFAULT_PORT, permission_mode: str = DEFAULT_PERMISSION_MODE,
                  model: str = "", engine: Path = ENGINE, python: str | None = None,
-                 voice_model: str = "small", voice_language: str = "en") -> None:
+                 voice_model: str = "small", voice_language: str = "en", morning=None) -> None:
         self.folder = Path(folder).expanduser().resolve()
         if not self.folder.is_dir():
             raise ValueError(f"not a folder: {self.folder}")
@@ -633,6 +655,7 @@ class Desk:
         self.usage_file = self.data / "usage.json"
         self.vocab_file = self.data / "vocab.json"      # dictation word lists, edited by hand
         self.voice = voice.Transcriber(voice_model or "small", voice_language)
+        self.morning = morning_options(morning)
         self.port = port
         self.permission_mode = permission_mode
         self.model = model
@@ -1019,7 +1042,7 @@ class Handler(BaseHTTPRequestHandler):
                 "library": str(lay["library"]) if lay["library"] else None, "frontend": lay["frontend"],
                 "error": lay["error"], "ready": desk.layout_ready.is_set(), "port": desk.port,
                 "permission_mode": desk.permission_mode, "data": str(desk.data),
-                "voice": voice.available(),
+                "voice": voice.available(), "morning": desk.morning,
             })
         elif route == ("GET", "overview") and len(parts) == 1:
             self.send_json(desk.overview.get(force=query.get("refresh") not in (None, "", "0")))

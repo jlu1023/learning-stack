@@ -75,6 +75,41 @@ def test_a_second_launch_only_opens_the_browser(running, client, vault, tmp_path
     assert "already running for" in capsys.readouterr().err and len(opened) == 2
 
 
+def test_the_morning_task_brings_an_open_window_forward_instead_of_opening_another(running, client, tmp_path,
+                                                                                    monkeypatch):
+    opened, raised = [], []
+    monkeypatch.setattr(serve, "open_window", lambda url, mode, data: opened.append(mode))
+    monkeypatch.setattr(serve, "bring_forward", lambda: raised.append(1) or True)
+    base = ["--port", str(client.port), "--data", str(tmp_path / "data")]
+    assert serve.main(base + ["--morning"]) == 0 and raised == [1] and opened == []
+    monkeypatch.setattr(serve, "bring_forward", lambda: False)         # no window open: one is opened
+    assert serve.main(base + ["--morning"]) == 0 and opened == ["browser"]
+    assert serve.main(base) == 0 and opened == ["browser", "browser"] and raised == [1]
+
+
+def test_bringing_forward_is_a_no_op_off_windows(monkeypatch):
+    from studydesk import winicon
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert winicon.bring_forward() is False
+
+
+def test_the_morning_review_follows_the_config_file(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    env = {"STUDY_DESK_DATA": str(data)}
+    assert serve.resolve_options(args(), env)["morning"] is None          # nothing set: the defaults
+    (data / "config.json").write_text(json.dumps({"morning": False, "voice_model": "base"}), encoding="utf-8")
+    opts = serve.resolve_options(args(), env)
+    assert opts["morning"] is False and opts["voice_model"] == "base" and opts["voice_language"] == "en"
+
+
+def test_the_windows_scripts_pass_the_morning_flag_through():
+    vbs = (APP / "windows" / "launch.vbs").read_text(encoding="utf-8")
+    assert '"-morning"' in vbs and '" --morning"' in vbs
+    task = (APP / "windows" / "register_morning.ps1").read_text(encoding="utf-8")
+    assert "launch.vbs" in task and "-Morning" in task and "$At = '09:00'" in task and "-Remove" in task
+
+
 def test_stop_asks_the_server_to_shut_down(running, client, tmp_path, capsys):
     base = ["--port", str(client.port), "--data", str(tmp_path / "data"), "--stop"]
     assert serve.main(base) == 0 and "stopped" in capsys.readouterr().out

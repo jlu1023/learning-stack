@@ -1,19 +1,32 @@
 ' Study Desk launcher for Windows: starts the server if it is not already up and
 ' opens the app in its own window, with no console window. The desktop shortcut
-' made by make_shortcut.ps1 points here.
+' made by make_shortcut.ps1 points here, and so does the morning task made by
+' register_morning.ps1, which adds -Morning: an open app window is then brought
+' forward instead of a second one being opened.
 '
-'   wscript launch.vbs ["<study folder>" [<port>]]
+'   wscript launch.vbs ["<study folder>" [<port>]] [-Morning]
 '
 ' Every path is worked out from where this script sits.
 Option Explicit
-Dim fso, shell, here, serve, tail, i
+Dim fso, shell, here, serve, tail, i, a, n
 Set fso = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
 here = fso.GetParentFolderName(WScript.ScriptFullName)
 serve = fso.BuildPath(fso.GetParentFolderName(here), "serve.py")
 tail = " """ & serve & """ --background --window app --dialog"
-If WScript.Arguments.Count > 0 Then tail = tail & " --folder """ & WScript.Arguments(0) & """"
-If WScript.Arguments.Count > 1 Then tail = tail & " --port " & CLng(WScript.Arguments(1))
+n = 0
+For i = 0 To WScript.Arguments.Count - 1
+  a = WScript.Arguments(i)
+  If LCase(a) = "-morning" Then
+    tail = tail & " --morning"
+  ElseIf n = 0 Then
+    tail = tail & " --folder """ & a & """"
+    n = 1
+  ElseIf n = 1 Then
+    tail = tail & " --port " & CLng(a)
+    n = 2
+  End If
+Next
 
 ' The Python launcher first (python.org installs it), then python on PATH.
 On Error Resume Next
