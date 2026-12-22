@@ -26,6 +26,10 @@ export function render(markdown, { note = false } = {}) {
   if (note) src = src.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
   src = src.replace(/%%[\s\S]*?%%/g, '');
   if (note) src = src.replace(/(^|[ \t])\^[\w-]+[ \t]*(?=\r?$)/gm, '');  // Obsidian block ids
+  // Multiple-choice options come as a tight list, one per line with a bold letter (**A.** ...). Markdown would
+  // run them into one paragraph, so each such line keeps its own line (outside code blocks).
+  src = src.split(/(```[\s\S]*?(?:```|$))/).map((part, i) => i % 2 ? part
+    : part.replace(/([^\n])\r?\n(?=[ \t]*\*\*[A-H][.)]\*\*)/g, '$1  \n')).join('');
   const maths = [];
   src = src.replace(TOKEN, (m, code, disp, par, inl, embed, link) => {
     if (code) return m;
@@ -37,8 +41,12 @@ export function render(markdown, { note = false } = {}) {
     if (par) { maths.push(tex(par.slice(2, -2).trim(), false)); return `@@M${maths.length - 1}@@`; }
     if (inl) { maths.push(tex(inl.slice(1, -1), false)); return `@@M${maths.length - 1}@@`; }
     if (embed) {
-      const target = embed.slice(3, -2).split('|')[0].trim();
-      if (/\.(png|jpe?g|gif|svg|webp)$/i.test(target)) return `<img class="embed" src="/api/asset?name=${encodeURIComponent(target)}" alt="${esc(target)}">`;
+      const [target, size = ''] = embed.slice(3, -2).split('|').map(s => s.trim());
+      if (/\.(png|jpe?g|gif|svg|webp)$/i.test(target)) {
+        const width = /^\d+(x\d+)?$/.test(size) ? ` width="${parseInt(size, 10)}"` : '';   // Obsidian's ![[name.png|560]]
+        maths.push(`<img class="embed"${width} src="/api/asset?name=${encodeURIComponent(target)}" alt="${esc(target.replace(/\.\w+$/, ''))}" title="Click to enlarge">`);
+        return `@@M${maths.length - 1}@@`;  // as a token: a bare <img> line would stop the Markdown under it
+      }
       return `<a class="wl" data-note="${esc(target)}">${esc(target)}</a>`;
     }
     const inner = link.slice(2, -2);
@@ -52,7 +60,7 @@ export function render(markdown, { note = false } = {}) {
   return html;
 }
 
-// Post-processing that needs the DOM: callouts, mermaid, external links.
+// Post-processing that needs the DOM: callouts, diagram captions, mermaid, external links.
 export async function enhance(root, { diagrams = true } = {}) {
   for (const bq of root.querySelectorAll('blockquote')) {
     const first = bq.querySelector('p');
@@ -67,6 +75,13 @@ export async function enhance(root, { diagrams = true } = {}) {
     bq.prepend(title);
     if (/^(theorem|lemma|proposition|corollary)/i.test(title.textContent) || /^(theorem|lemma|proposition|corollary)$/i.test(m[1])) bq.classList.add('thm');
     if (!first.textContent.trim() && !first.children.length) first.remove();
+  }
+  // A diagram's caption: a line that is italic from end to end, straight after it (same paragraph or the next).
+  for (const pic of root.querySelectorAll('img.embed, span[data-pic]')) {
+    let n = pic.nextSibling;
+    while (n && n.nodeType === 3 && !n.textContent.trim()) n = n.nextSibling;
+    if (!n) { const p = pic.closest('p')?.nextElementSibling; n = p?.tagName === 'P' ? p.firstChild : null; }
+    if (n?.nodeName === 'EM' && !(n.nextSibling?.textContent || '').trim()) n.classList.add('caption');
   }
   for (const a of root.querySelectorAll('a[href]')) { a.target = '_blank'; a.rel = 'noopener'; }
   if (!diagrams) return;

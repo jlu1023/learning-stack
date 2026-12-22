@@ -1,4 +1,5 @@
-"""Give the Study Desk window a sharp icon, and keep it (Windows only; a no-op elsewhere).
+"""Give the Study Desk window a sharp icon, and keep it; bring it forward on request
+(Windows only; a no-op elsewhere).
 
 Chrome and Edge build an app window's icon by scaling the page's 16-pixel
 favicon up, which looks pixelated on the taskbar. Windows lets any process
@@ -10,7 +11,10 @@ The browser puts its own icon back from time to time, so `keep` runs a small
 watcher thread that looks at the window every couple of seconds and sets the
 icon again only when it has been replaced.
 
-Nothing Windows-only is imported until `apply` runs on Windows.
+`bring_forward` is for the morning task's launcher: it raises an open app
+window instead of opening a second one.
+
+Nothing Windows-only is imported until `apply` or `bring_forward` runs on Windows.
 """
 from __future__ import annotations
 
@@ -98,6 +102,22 @@ def apply(title: str = "Study Desk", only_if_changed: bool = False) -> int:
         _send(hwnd, WM_SETICON, ICON_SMALL, small)
         changed += 1
     return changed
+
+
+def bring_forward(title: str = "Study Desk") -> bool:
+    """Restore and raise the open app window, if there is one. Windows may
+    refuse the focus to a background task and flash the taskbar button
+    instead. Returns whether a window was found (always False off Windows)."""
+    if sys.platform != "win32":
+        return False
+    windows = _windows(title)
+    if not windows:
+        return False
+    user32 = _api()
+    if user32.IsIconic(windows[0]):
+        user32.ShowWindow(windows[0], 9)    # SW_RESTORE
+    user32.SetForegroundWindow(windows[0])
+    return True
 
 
 def keep(title: str = "Study Desk", every: float = 2.0) -> bool:

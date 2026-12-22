@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import APP, HEADER, STUB_ENGINE, finish, make_vault, start, write
+from conftest import APP, HEADER, RECENT_ENGINE, STUB_ENGINE, finish, make_vault, start, write
 from studydesk import server as desk_server
 from studydesk.server import PALETTE, build_tabs, default_data_dir, resolve_static
 
@@ -81,13 +81,37 @@ def test_settings_must_be_a_json_object(client):
     assert client.get_json("/api/settings") == {}
 
 
-def test_upload_accepts_images_only(running, client):
-    assert client.post("/api/upload", body=b"x", headers={**HEADER, "Content-Type": "text/html"})[0] == 415
+def test_upload_takes_photos_by_type_and_files_by_their_ending(running, client):
     status, _, body = client.post("/api/upload", body=b"\x89PNG", headers={**HEADER, "Content-Type": "image/png"})
     path = Path(json.loads(body)["path"])
     assert status == 200 and path.parent == running.desk.uploads and path.read_bytes() == b"\x89PNG"
+    assert path.name.startswith("working-") and path.suffix == ".png"
+    octet = {**HEADER, "Content-Type": "application/octet-stream"}
+    for name in ("Sheet%201.PDF", "notes.docx", "deck.pptx", "marks.xlsx", "data.csv", "a.txt", "b.md", "c.tex",
+                 "d.json", "e.py", "f.R", "g.ipynb"):
+        status, _, body = client.post("/api/upload", body=b"x", headers={**octet, "X-Filename": name})
+        assert status == 200, name
+        saved = Path(json.loads(body)["path"])
+        assert saved.parent == running.desk.uploads and saved.name.startswith("file-"), saved
+        assert saved.suffix == Path(name).suffix.lower()
+    assert "-Sheet 1.pdf" in json.loads(client.post("/api/upload", body=b"x", headers={**octet, "X-Filename": "Sheet%201.pdf"})[2])["path"]
+
+
+def test_upload_refuses_other_files_and_cleans_up_names(running, client):
+    octet = {**HEADER, "Content-Type": "application/octet-stream"}
+    for name in ("IMG_0001.heic", "page.html", "run.exe", "noext", ".pdf", ""):
+        status, _, body = client.post("/api/upload", body=b"x", headers={**octet, "X-Filename": name})
+        assert status == 415 and "PDF" in json.loads(body)["detail"], name
+    assert client.post("/api/upload", body=b"x", headers={**HEADER, "Content-Type": "image/heic", "X-Filename": "a.heic"})[0] == 415
+    assert client.post("/api/upload", body=b"x", headers={**HEADER, "Content-Type": "text/html"})[0] == 415
+    status, _, body = client.post("/api/upload", body=b"x", headers={**octet, "X-Filename": "..%2F..%2Fevil%3A%3Cname%3E.pdf"})
+    saved = Path(json.loads(body)["path"])
+    assert status == 200 and saved.parent == running.desk.uploads and "<" not in saved.name and ":" not in saved.name
+    status, _, body = client.post("/api/upload", body=b"x", headers={**octet, "X-Filename": "C%3A%5Cwork%5Csheet.pdf"})
+    assert Path(json.loads(body)["path"]).name.endswith("-sheet.pdf")
     too_big = {**HEADER, "Content-Type": "image/png", "Content-Length": str(desk_server.MAX_UPLOAD + 1)}
-    assert client.post("/api/upload", body=b"x", headers=too_big)[0] == 413
+    status, _, body = client.post("/api/upload", body=b"x", headers=too_big)
+    assert status == 413 and json.loads(body)["detail"] == "over 20 MB"
 
 
 def test_user_data_stays_in_the_data_folder(running, client, vault, tmp_path):
@@ -171,6 +195,27 @@ def test_the_page_names_the_plugins_real_commands_and_nothing_else():
     assert {"teach", "quiz", "primer", "app"} <= used
     for bare in ("/teach ", "/quiz ", "/primer "):
         assert bare not in pages
+
+
+# ---------------------------------------------------------------- morning review
+def test_morning_review_settings_fall_back_to_the_defaults():
+    m = desk_server.morning_options
+    assert m(None) == m({}) == m("yes") == {"command": "/learn:quiz mixed 20", "from": "05:00"}
+    assert m(False) is None
+    assert m({"command": "/learn:quiz COURSE101 8", "from": "6:30"}) == {"command": "/learn:quiz COURSE101 8", "from": "06:30"}
+    for bad in ({"command": "quiz"}, {"command": "/a\n/b"}, {"command": "/" + "x" * 300}, {"from": "25:00"},
+                {"from": "7"}, {"from": 7}):
+        assert m(bad) == desk_server.MORNING, bad
+
+
+def test_config_tells_the_page_about_the_morning_review_and_dictation(running, client, vault, tmp_path):
+    cfg = client.get_json("/api/config")
+    assert cfg["morning"] == desk_server.MORNING and isinstance(cfg["voice"], bool)
+    r = start(vault, tmp_path / "data2", morning=False)
+    try:
+        assert r.client.get_json("/api/config")["morning"] is None
+    finally:
+        finish(r)
 
 
 # ---------------------------------------------------------------- tabs
@@ -264,11 +309,65 @@ def test_overview_is_built_from_the_engine(running, client):
     xx = data["courses"]["XX201"]
     assert data["course_codes"] == ["XX201", "YY202"] and data["errors"] == {}
     assert xx["nodes"] == 2 and xx["levels"] == {"unseen": 1, "learning": 1}
-    assert xx["due"] == 1 and xx["due_items"][0]["name"] == "Alpha" and xx["due_items"][0]["overdue_days"] > 0
-    assert xx["redos"] == 0 and data["due_total"] == 1
+    assert xx["due_items"][0]["name"] == "Alpha" and xx["due_items"][0]["overdue_days"] > 0
+    assert xx["redos"] == 0
     assert [u["name"] for u in xx["units"]] and xx["units"][0]["nodes"] == 2 and xx["units"][0]["started"] is True
     assert data["courses"]["YY202"]["due"] == 0
-    assert data["stats"] is None       # the public engine has no `stats` command: the page shows no retention line
+    if running.desk.overview.recent_supported:     # an engine that marks long-overdue items: Alpha, a year late, is one
+        assert (xx["due"], xx["stale"], data["due_total"], data["stale_total"]) == (0, 1, 0, 1)
+        assert xx["due_items"][0]["stale"] is True
+    else:                                           # an older engine: every due item is a plain review
+        assert (xx["due"], xx["stale"], data["due_total"], data["stale_total"]) == (1, None, 1, None)
+    if running.desk.overview.stats_supported:      # an engine with `stats`: the page shows a retention line
+        assert data["stats"]["attempts"] >= 1 and isinstance(data["stats"]["reviews"], dict)
+    else:                                           # an older engine: no retention line
+        assert data["stats"] is None
+
+
+def test_overview_puts_recent_reviews_first_and_counts_long_overdue_apart(tmp_path):
+    folder = tmp_path / "study"
+    folder.mkdir()
+    r = start(folder, tmp_path / "data", engine=RECENT_ENGINE)
+    try:
+        data = wait_for_overview(r.client)
+        aa, bb = data["courses"]["AA101"], data["courses"]["BB102"]
+        assert data["due_total"] == 1 and data["stale_total"] == 2
+        assert (aa["due"], aa["stale"], aa["redos"]) == (1, 1, 1) and (bb["due"], bb["stale"]) == (0, 1)
+        assert [(d["name"], d["stale"]) for d in aa["due_items"]] == [("Fresh", False), ("Old", True)]
+        assert data["exams"] == [{"course": "AA101", "exam": "2030-01-30", "days_to_go": 20, "revision": True}]
+        assert r.desk.overview.recent_supported is True
+    finally:
+        finish(r)
+
+
+def test_on_request_units_and_nodes_are_left_off_the_dashboard(tmp_path):
+    folder = tmp_path / "study"
+    folder.mkdir()
+    r = start(folder, tmp_path / "data", engine=RECENT_ENGINE)
+    try:
+        aa = wait_for_overview(r.client)["courses"]["AA101"]
+        assert aa["nodes"] == 3 and aa["levels"] == {"learning": 1, "secure": 1, "unseen": 1}
+        assert [u["unit"] for u in aa["units"]] == [1, 3]           # unit 2 is all on request
+        assert aa["units"][1]["nodes"] == 1                          # unit 3 keeps only its ordinary node
+    finally:
+        finish(r)
+
+
+def test_an_engine_without_order_recent_is_most_overdue_first(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_ENGINE_OLD", "1")
+    folder = tmp_path / "study"
+    folder.mkdir()
+    r = start(folder, tmp_path / "data", engine=RECENT_ENGINE)
+    try:
+        data = wait_for_overview(r.client)
+        aa = data["courses"]["AA101"]
+        assert data["errors"] == {} and data["due_total"] == 2 and data["stale_total"] is None
+        assert aa["stale"] is None and [d["name"] for d in aa["due_items"]] == ["Old", "Fresh"]
+        assert data["exams"] == [] and r.desk.overview.recent_supported is False
+        r.desk.overview.build()                      # asked again: straight to the plain `due`
+        assert r.desk.overview.data["due_total"] == 2
+    finally:
+        finish(r)
 
 
 def test_overview_degrades_when_the_engine_lacks_commands(tmp_path):

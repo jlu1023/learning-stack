@@ -4,15 +4,18 @@
   serve.py --folder PATH        study a different folder (a vault, or a connected notes folder)
   serve.py --background         start the server detached, open the browser, and return
   serve.py --stop               stop the running server (and its tutor processes)
+  serve.py --morning            as the daily morning task runs it: an open app window is
+                                brought forward instead of opening a second one
 
 If Study Desk is already running on the port, a second launch only opens the
 browser. Options: --port N (default 8030, or $STUDY_DESK_PORT), --permission-mode
 MODE (default auto, or $STUDY_DESK_PERMISSION_MODE), --model NAME, --data PATH
 (or $STUDY_DESK_DATA), --window browser|app|none. A `config.json` in the data
-folder may set "port", "permission_mode" and "model"; flags and environment
-variables win over it.
+folder may set "port", "permission_mode", "model", "morning", "voice_model" and
+"voice_language"; flags and environment variables win over it.
 
-Standard library only: Python 3.10 or later, nothing to install.
+Standard library only: Python 3.10 or later, nothing to install (dictation is
+optional: pip install faster-whisper).
 """
 from __future__ import annotations
 
@@ -89,6 +92,9 @@ def resolve_options(args, env=None) -> dict:
     folder = Path(args.folder or env.get("STUDY_DESK_FOLDER") or Path.cwd()).expanduser().resolve()
     return {"folder": folder, "data": data, "port": port, "permission_mode": mode,
             "model": str(args.model or cfg.get("model") or ""),
+            "voice_model": str(cfg.get("voice_model") or "small"),
+            "voice_language": str(cfg.get("voice_language") or "en"),
+            "morning": cfg.get("morning"),
             "explicit_folder": bool(args.folder or env.get("STUDY_DESK_FOLDER"))}
 
 
@@ -107,6 +113,15 @@ def find_app_browser(env=None, platform: str | None = None) -> str | None:
         candidates = [shutil.which(n) for n in ("google-chrome", "google-chrome-stable", "chromium",
                                                 "chromium-browser", "microsoft-edge")]
     return next((c for c in candidates if c and Path(c).is_file()), None)
+
+
+def bring_forward() -> bool:
+    """Raise an open Study Desk app window (Windows); False if there is none."""
+    try:
+        from studydesk import winicon
+        return winicon.bring_forward()
+    except Exception:       # cosmetic: a new window opens instead
+        return False
 
 
 def open_window(url: str, mode: str, data: Path) -> None:
@@ -173,6 +188,8 @@ def main(argv=None) -> int:
     ap.add_argument("--no-browser", action="store_const", const="none", dest="window")
     ap.add_argument("--background", action="store_true", help="start detached and return")
     ap.add_argument("--stop", action="store_true", help="stop the running server")
+    ap.add_argument("--morning", action="store_true",
+                    help="the morning task: bring an open app window forward instead of opening another")
     ap.add_argument("--dialog", action="store_true", help="Windows: also show errors in a message box")
     args = ap.parse_args(argv)
     try:
@@ -197,7 +214,8 @@ def main(argv=None) -> int:
             return fail(f"Study Desk is already running for {theirs}. Stop it first "
                         f"(serve.py --stop), then start it for {opts['folder']}.", args.dialog, 3)
         print(f"Study Desk is already running at {url} for {theirs}.")
-        open_window(url, args.window, opts["data"])
+        if not (args.morning and bring_forward()):
+            open_window(url, args.window, opts["data"])
         return 0
 
     if args.background:
@@ -208,7 +226,9 @@ def main(argv=None) -> int:
         return 0
 
     try:
-        desk = Desk(opts["folder"], opts["data"], port, opts["permission_mode"], opts["model"])
+        desk = Desk(opts["folder"], opts["data"], port, opts["permission_mode"], opts["model"],
+                    voice_model=opts["voice_model"], voice_language=opts["voice_language"],
+                    morning=opts["morning"])
         server = DeskServer(desk)
     except (OSError, ValueError) as e:
         return fail(f"Study Desk could not start on port {port}: {e}", args.dialog)

@@ -155,7 +155,7 @@ function renderHome() {
   const page = el('div', 'home-page');
   const courseTabs = state.tabs.filter(t => t.course);
   const summary = !state.ready ? 'Reading your notes…'
-    : o.due_total != null ? `${o.due_total} review${o.due_total === 1 ? ' is' : 's are'} due across all courses.`
+    : o.due_total != null ? `${o.due_total} review${o.due_total === 1 ? ' is' : 's are'} due across all courses${o.stale_total ? `, and ${o.stale_total} more ${o.stale_total === 1 ? 'is' : 'are'} long overdue` : ''}.`
     : o.loading || !o.built ? 'Reading your notes…' : 'The engine did not report what is due.';
   page.innerHTML = `<h1>Study Desk</h1><div class="sub">${date}</div>
     <p class="abstract"><b>Summary.</b> ${summary}${o.loading && o.due_total != null ? ' Refreshing…' : ''}</p>`;
@@ -166,10 +166,11 @@ function renderHome() {
   }
   if (courseTabs.length) {
     // The Due and Redos columns need the engine's `due`; they are hidden if it gave none.
-    const hasDue = o.due_total != null || !o.built;
-    const cols = 5 + (hasDue ? 2 : 0);
+    // Overdue (long-overdue items, a few in every quiz) needs an engine that marks them.
+    const hasDue = o.due_total != null || !o.built, hasStale = o.stale_total != null;
+    const cols = 5 + (hasDue ? 2 : 0) + (hasStale ? 1 : 0);
     const table = el('table', 'modules');
-    table.innerHTML = `<thead><tr><th>Course</th><th class="wide">Progress</th><th class="num">Started</th>${hasDue ? '<th class="num">Due</th><th class="num">Redos</th>' : ''}<th class="num">Secure</th><th class="num">Mastered</th></tr></thead>`;
+    table.innerHTML = `<thead><tr><th>Course</th><th class="wide">Progress</th><th class="num">Started</th>${hasDue ? '<th class="num">Due</th>' : ''}${hasStale ? '<th class="num" title="Long overdue: about one question in four comes from these">Overdue</th>' : ''}${hasDue ? '<th class="num">Redos</th>' : ''}<th class="num">Secure</th><th class="num">Mastered</th></tr></thead>`;
     const body = el('tbody');
     const num = v => v == null ? '' : v;
     for (const t of courseTabs) {
@@ -177,7 +178,7 @@ function renderHome() {
       const row = el('tr');
       row.dataset.tab = t.id; row.tabIndex = 0;
       row.innerHTML = `<td class="name"><span class="dot"></span>${esc(t.label)}</td>` + (c
-        ? `<td class="wide">${barHtml(c.levels, c.nodes)}</td><td class="num">${startedOf(c)}/${c.nodes}</td>${hasDue ? `<td class="num">${num(c.due)}</td><td class="num">${num(c.redos)}</td>` : ''}<td class="num">${c.levels.secure || 0}</td><td class="num">${c.levels.mastered || 0}</td>`
+        ? `<td class="wide">${barHtml(c.levels, c.nodes)}</td><td class="num">${startedOf(c)}/${c.nodes}</td>${hasDue ? `<td class="num">${num(c.due)}</td>` : ''}${hasStale ? `<td class="num">${num(c.stale)}</td>` : ''}${hasDue ? `<td class="num">${num(c.redos)}</td>` : ''}<td class="num">${c.levels.secure || 0}</td><td class="num">${c.levels.mastered || 0}</td>`
         : `<td colspan="${cols}" class="muted">${o.errors[t.course] ? esc(o.errors[t.course]) : 'Loading…'}</td>`);
       row.onclick = () => show(t.id);
       row.onkeydown = e => { if (e.key === 'Enter') show(t.id); };
@@ -191,8 +192,18 @@ function renderHome() {
     const r = s.reviews && s.reviews.n ? `Spaced reviews passed: ${Math.round(100 * s.reviews.rate)}% (${s.reviews.passed} of ${s.reviews.n}).` : 'No spaced reviews are logged yet, so there is no retention figure.';
     page.append(el('p', 'notice', `${s.attempts} attempts in the log. ${r}`));
   }
+  if (o.exams?.length) page.append(el('p', 'notice', esc(examsText(o.exams))));
   home.replaceChildren(page);
   applyTheme();
+}
+
+// "Exams: COURSE101 Mon 12 Jan (20 days, revision mode)." from the engine's exam dates, if it has any.
+function examsText(exams = []) {
+  if (!exams.length) return '';
+  const day = iso => new Date(iso + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  const togo = n => n == null ? '' : n === 0 ? 'today' : n === 1 ? 'tomorrow' : `${n} days`;
+  const note = e => [togo(e.days_to_go), e.revision ? 'revision mode' : ''].filter(Boolean).join(', ');
+  return 'Exams: ' + exams.map(e => `${e.course} ${day(e.exam)}${note(e) ? ` (${note(e)})` : ''}`).join(', ') + '.';
 }
 
 // The courses may change while the app is open (a new course is ingested): pick up the new tabs.
@@ -217,8 +228,58 @@ async function loadOverview(refresh = false) {
   await syncTabs();
   renderRail();
   if (state.current === 'home') renderHome(); else { renderHead(); renderSidePanes(); }
+  if (state.morningNote) {   // keep the morning brief in step until fresh numbers arrive
+    state.morningNote.textContent = morningBrief();
+    if (!state.overview.loading) state.morningNote = null;
+  }
   if (state.overview.loading) setTimeout(loadOverview, 2500);
 }
+
+// ------------------------------------------------------------ morning review
+// The first time the app is opened or brought forward on a new day (from the study day's start, 05:00 unless
+// config.json says otherwise), the General tab opens with the review command typed in and a short brief of what
+// is due. Nothing is sent: Enter starts it. Never while a reply is running, and never over a half-typed message.
+// The daily task (windows/register_morning.ps1) only opens or raises the window; this does the rest.
+const MORNING_KEY = 'studydesk.morning';
+const localDay = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
+
+function morningBrief() {
+  const o = state.overview;
+  if (o.due_total == null) return o.loading || !o.built ? 'Morning review. Reading your notes…' : 'Morning review.';
+  const per = state.tabs.filter(t => t.course && o.courses[t.course]?.due).map(t => `${t.label} ${o.courses[t.course].due}`);
+  const lines = [o.due_total
+    ? `Morning review: ${o.due_total} due${per.length ? ` (${per.join(', ')})` : ''}${o.stale_total != null ? ', most recent first' : ''}.`
+    : `Morning review: nothing ${o.stale_total ? 'fresh ' : ''}is due today.`];
+  if (o.stale_total) lines.push(`${o.stale_total} long overdue, after those: about one question in four comes from these.`);
+  if (o.exams?.length) lines.push(examsText(o.exams));
+  if (o.due_total || o.stale_total) lines.push('Press Enter to start.');
+  return lines.join('\n');
+}
+
+function morning() {
+  const m = state.config.morning, tab = state.tabs.find(t => !t.course);
+  if (!m || !tab || location.search === '?demo') return;
+  const [h, min] = m.from.split(':').map(Number), now = new Date();
+  if (now.getHours() * 60 + now.getMinutes() < h * 60 + min) return;
+  let last = null;
+  try { last = localStorage.getItem(MORNING_KEY); } catch { /* storage blocked: then it shows on every open */ }
+  if (last === localDay()) return;
+  if (Object.values(state.chats).some(c => c.busy)) return;
+  if (state.current !== 'home' && $('#input').value.trim()) return;
+  try { localStorage.setItem(MORNING_KEY, localDay()); } catch { /* as above */ }
+  show(tab.id);
+  const c = chat(tab.id);
+  if (!$('#input').value.trim()) { $('#input').value = m.command; autosize(); }
+  c.log.querySelector('.empty')?.remove();
+  state.morningNote = el('div', 'msg note');
+  c.log.append(state.morningNote);
+  state.morningNote.textContent = morningBrief();
+  loadOverview(true);   // a window left open overnight still holds yesterday's numbers
+  $('#input').focus();
+  $('#desk').scrollTop = $('#desk').scrollHeight;
+}
+addEventListener('focus', morning);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) morning(); });
 
 // ------------------------------------------------------------ desk
 function show(id) {
@@ -246,32 +307,57 @@ function emptyState(tab) {
 function renderHead() {}
 
 function renderBusy() {
-  const c = chat(state.current);
-  $('#turn-meta').textContent = c.meta || (c.busy ? '' : hintFor(tabOf(state.current)));
+  const c = chat(state.current), line = $('#turn-meta');
+  if (c.meta || c.busy) line.textContent = c.meta || '';
+  else showHint(line, tabOf(state.current));
   $('#composer').classList.toggle('busy', c.busy);
   if (state.current !== 'home') renderStrip();
 }
-const hintFor = tab => tab ? (tab.course ? `/learn:teach ${tab.course} next · /learn:quiz ${tab.course} · /clear · About for more` : '/learn:quiz mixed · /learn:primer week · /clear · About for more') : '';
+// The hint under the prompt: the longest of these that fits beside the model, effort and usage (course codes,
+// the window and the usage figures all change its room). Unmeasurable while hidden: then the first.
+const hintsFor = tab => !tab ? [''] : tab.course
+  ? [`/learn:teach ${tab.course} next · /learn:quiz ${tab.course} [mock] · /clear · About`, `/learn:teach ${tab.course} next · /learn:quiz ${tab.course} [mock]`,
+     `/learn:quiz ${tab.course} [mock] · /clear · About`, `/learn:quiz ${tab.course} [mock]`]
+  : ['/learn:quiz mixed · /learn:primer week · /clear · About', '/learn:quiz mixed · /learn:primer week', '/learn:quiz mixed · /clear · About', '/learn:quiz mixed'];
+function showHint(line, tab) {
+  const hints = hintsFor(tab);
+  for (const h of hints) { line.textContent = h; if (!line.clientWidth || line.scrollWidth <= line.clientWidth) return; }
+}
+addEventListener('resize', () => { if (state.current !== 'home') renderBusy(); });
 
-function autosize() { const t = $('#input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, innerHeight * 0.4) + 'px'; }
+// Grows with the text up to the CSS max-height (about 8 lines, never over a quarter of the window), then scrolls inside, so the question above stays in view.
+function autosize() { const t = $('#input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, parseFloat(getComputedStyle(t).maxHeight) || innerHeight * 0.25) + 'px'; }
 
 // ------------------------------------------------------------ attachments
+// Photos go by their content type, any other file by its name's ending (the server checks both).
+// A file it cannot take is named in the status line, never silently dropped.
 async function attach(files) {
-  const c = chat(state.current);
+  const id = state.current, c = chat(id);
+  if (id === 'home') return;
   for (const file of files) {
-    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) continue;
-    const res = await api('/api/upload', { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
-    if (!res.ok) { c.meta = 'Could not attach that image.'; renderBusy(); continue; }
-    c.attachments.push({ path: (await res.json()).path, url: URL.createObjectURL(file) });
+    const image = /^image\/(png|jpeg|webp|gif)$/.test(file.type);
+    const res = await api('/api/upload', { method: 'POST', headers: { 'Content-Type': image ? file.type : 'application/octet-stream', 'X-Filename': encodeURIComponent(file.name) }, body: file }).catch(() => null);
+    if (!res?.ok) {
+      const why = (await res?.json().catch(() => null))?.detail;
+      c.meta = `Could not attach ${file.name || 'that file'}${why ? `: ${why}` : res ? '' : ': the server is not running'}.`;
+      if (state.current === id) renderBusy();
+      continue;
+    }
+    c.attachments.push({ path: (await res.json()).path, name: file.name || 'pasted image', url: image ? URL.createObjectURL(file) : null });
   }
-  renderAttachments();
+  if (state.current === id) { renderAttachments(); $('#input').focus(); }
+}
+// A photo shows as itself, any other file as its name.
+function attachmentEl(a) {
+  if (a.url) { const img = el('img'); img.src = a.url; img.alt = a.name; return img; }
+  const f = el('span', 'file', '<span></span>'); f.firstChild.textContent = f.title = a.name; return f;
 }
 function renderAttachments() {
   const c = chat(state.current), box = $('#attachments');
   box.innerHTML = '';
   c.attachments.forEach((a, i) => {
-    const d = el('div', 'att', `<img src="${a.url}" alt="attached working">`);
-    const x = el('button', '', '✕'); x.onclick = () => { c.attachments.splice(i, 1); renderAttachments(); };
+    const d = el('div', 'att'); d.append(attachmentEl(a));
+    const x = el('button', '', '✕'); x.title = `Remove ${a.name}`; x.onclick = () => { c.attachments.splice(i, 1); renderAttachments(); };
     d.append(x); box.append(d);
   });
 }
@@ -325,15 +411,15 @@ async function send(text, queued) {
     $('#input').value = ''; autosize(); renderAttachments(); renderBusy();
     return;
   }
-  if (!text) text = 'Here is my working.';
-  const images = queued ? queued.images : c.attachments.splice(0);
+  const images = queued ? queued.images : c.attachments.splice(0);   // photos and files
+  if (!text) text = images.every(a => a.url) ? 'Here is my working.' : 'Have a look at this.';
   if (text === $('#input').value.trim()) { $('#input').value = ''; autosize(); }
   renderAttachments();
   c.log.querySelector('.empty')?.remove();
 
   const user = el('div', 'msg user');
   const bubble = el('div', 'bubble'); bubble.textContent = text;
-  for (const a of images) { const img = el('img'); img.src = a.url; bubble.append(img); }
+  for (const a of images) bubble.append(attachmentEl(a));
   user.append(bubble); c.log.append(user);
 
   const msg = el('div', 'msg assistant');
@@ -364,11 +450,39 @@ async function send(text, queued) {
     if (state.current === id) renderBusy();
   };
   const timer = setInterval(tick, 1000);
+  // A reply is redrawn many times a second as it arrives. Each lecture diagram is loaded once and the same
+  // element is put back every time, so it never blinks, and the page follows when it first takes up room.
+  const pics = new Map();
+  const nearEnd = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140;
+  const draw = (markdown, options) => {
+    const box = document.createElement('template');   // inert: nothing in it loads
+    box.innerHTML = render(markdown);
+    const keys = [...box.content.querySelectorAll('img.embed')].map((img, i) => {
+      const src = img.getAttribute('src'), key = `${i} ${src}`;
+      if (!pics.has(key)) pics.set(key, picture(src, img.alt, img.getAttribute('width')));
+      const slot = el('span'); slot.dataset.pic = i;
+      img.replaceWith(slot);
+      return key;
+    });
+    prose.replaceChildren(box.content);
+    const ready = enhance(prose, options);   // callouts are rebuilt from their HTML, so the pictures go in after
+    for (const slot of prose.querySelectorAll('span[data-pic]')) slot.replaceWith(pics.get(keys[slot.dataset.pic]));
+    return ready;
+  };
+  const picture = (src, alt, width) => {
+    const pic = el('img', 'embed');
+    pic.alt = alt; pic.title = 'Click to enlarge'; if (width) pic.width = width;
+    pic.hidden = true;           // takes no room until it is ready, then appears whole
+    const appear = () => { const near = nearEnd(); pic.hidden = false; if (near) follow(); };
+    pic.onload = appear;
+    pic.onerror = () => { pic.alt = `diagram not found: ${alt}`; appear(); };
+    pic.src = src;
+    return pic;
+  };
   const paint = () => {
     pending = false;
-    const near = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140;
-    prose.innerHTML = render(buffer);
-    enhance(prose, { diagrams: false });
+    const near = nearEnd();
+    draw(buffer.replace(/!\[\[[^\]\n]*\]?$/, ''), { diagrams: false });   // a diagram's name still being typed is not shown
     if (near) follow();
   };
   const handle = ev => {
@@ -414,9 +528,9 @@ async function send(text, queued) {
   if (c.stopped) { c.meta = `Stopped after ${secs(Date.now() - started)}.`; c.stopped = false; }
   c.busy = false; c.abort = null;
   prose.classList.remove('cursor');
-  prose.innerHTML = render(buffer || '*(no reply)*');
-  await enhance(prose);
-  if (state.current === id) { renderBusy(); follow(); }
+  const atEnd = nearEnd();
+  await draw(buffer || '*(no reply)*');
+  if (state.current === id) { renderBusy(); if (atEnd) follow(); }
   renderRail();
   state.stale = true;  // refreshed when Home is next opened: engine calls are slow and would compete with the tutor
   const next = c.queue.shift();
@@ -462,7 +576,7 @@ function activate(i, save = true) {
   }
   renderStrip();
   $('#desk').scrollTop = c.scroll[i ?? 'tutor'] ?? (note ? 0 : $('#desk').scrollHeight);
-  if (!note) $('#input').focus();
+  if (!note) { $('#input').focus(); renderBusy(); }
 }
 function closeNote(i) {
   const c = chat(state.current);
@@ -527,9 +641,11 @@ function renderSidePanes() {
   }
   if (c.due == null) { due.innerHTML = '<p class="muted">The engine did not report what is due.</p>'; return; }
   if (!c.due_items.length) { due.innerHTML = '<p class="muted">Nothing due in this course.</p>'; return; }
-  due.append(el('div', 'warn', `${c.due} due, most overdue first. Opening a note shows the answer: quiz first.`));
+  due.append(el('div', 'warn', (c.stale == null ? `${c.due} due, most overdue first.`
+    : c.due ? `${c.due} due, most recent first${c.stale ? `, then ${c.stale} long overdue (about one question in four comes from these)` : ''}.`
+    : `Nothing fresh is due; ${c.stale} long overdue (about one question in four comes from these).`) + ' Opening a note shows the answer: quiz first.'));
   for (const d of c.due_items) {
-    const row = el('div', 'due-item', `${esc(d.name)}<span>${d.overdue_days ? d.overdue_days + 'd overdue' : 'today'}</span>`);
+    const row = el('div', 'due-item' + (d.stale ? ' stale' : ''), `${esc(d.name)}<span>${d.stale ? 'long overdue' : d.overdue_days ? d.overdue_days + 'd overdue' : 'today'}</span>`);
     row.onclick = () => openNote(d.name);
     due.append(row);
   }
@@ -552,6 +668,7 @@ function renderUsage() {
     w[key].resetText = reset;
   }
   line.textContent = parts.join(' · ');
+  if (state.current !== 'home') renderBusy();   // the usage figures take room from the hint
 }
 
 const MODELS = ['default', 'fable', 'opus', 'sonnet', 'haiku'];
@@ -587,6 +704,66 @@ function localCommand(text, c) {
   return false;
 }
 
+// ------------------------------------------------------------ dictation
+// Only when the server has faster-whisper (`voice` in /api/config). Click (or Ctrl+M) to record, again to stop.
+// The browser turns the recording into 16 kHz mono samples and the local server transcribes them in memory;
+// nothing is saved. Esc while recording throws it away. The words land in the box, never sent by themselves.
+const mic = { on: false, rec: null, stream: null, chunks: [], t0: 0, timer: 0, busy: false, cancelled: false };
+const MIC_ICON = $('#mic').innerHTML;   // the microphone SVG from index.html; text (timer, "…") sits beside it
+function micLabel(text) {
+  const s = Math.floor((Date.now() - mic.t0) / 1000);
+  const t = text ?? (mic.rec ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '');
+  const b = $('#mic');
+  b.innerHTML = MIC_ICON;
+  if (t) b.append(Object.assign(document.createElement('span'), { textContent: t }));
+}
+async function dictate() {
+  if (!mic.on || state.current === 'home' || mic.busy) return;
+  if (mic.rec) { mic.rec.stop(); return; }
+  try {
+    mic.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  } catch { micLabel('no mic'); setTimeout(() => micLabel(), 2500); return; }
+  api('/api/voice/warm', { method: 'POST' }).catch(() => {});   // the model loads while you talk
+  const tab = state.current;
+  mic.chunks = []; mic.cancelled = false; mic.t0 = Date.now();
+  mic.rec = new MediaRecorder(mic.stream);
+  mic.rec.ondataavailable = e => { if (e.data.size) mic.chunks.push(e.data); };
+  mic.rec.onstop = () => finishDictation(tab);
+  mic.rec.start();
+  $('#mic').classList.add('rec');
+  mic.timer = setInterval(() => { micLabel(); if (Date.now() - mic.t0 > 595000) mic.rec?.stop(); }, 250);
+  micLabel();
+}
+function cancelDictation() { if (mic.rec) { mic.cancelled = true; mic.rec.stop(); } }
+async function finishDictation(tab) {
+  clearInterval(mic.timer);
+  mic.stream.getTracks().forEach(t => t.stop());   // the browser's mic light goes off
+  const blob = new Blob(mic.chunks, { type: mic.rec.mimeType });
+  mic.rec = mic.stream = null; mic.chunks = [];
+  if (mic.cancelled || !blob.size) { $('#mic').classList.remove('rec'); micLabel(); return; }
+  mic.busy = true; $('#mic').classList.replace('rec', 'wait'); micLabel('…');
+  try {
+    const ctx = new AudioContext(), decoded = await ctx.decodeAudioData(await blob.arrayBuffer()); ctx.close();
+    const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration * 16000)), 16000);
+    const src = off.createBufferSource(); src.buffer = decoded; src.connect(off.destination); src.start();
+    const pcm = (await off.startRendering()).getChannelData(0);
+    const res = await api(`/api/voice/${encodeURIComponent(tab)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `error ${res.status}`);
+    const { text } = await res.json();
+    if (text) insertDictation(tab, text);
+    else { chat(tab).meta = 'Dictation: heard nothing.'; if (state.current === tab) renderBusy(); setTimeout(() => { chat(tab).meta = ''; if (state.current === tab) renderBusy(); }, 3000); }
+  } catch (e) {
+    const c = chat(tab); c.meta = `Dictation failed: ${e.message}`; if (state.current === tab) renderBusy();
+  } finally { mic.busy = false; $('#mic').classList.remove('rec', 'wait'); micLabel(); }
+}
+function insertDictation(tab, text) {
+  if (state.current !== tab) { const c = chat(tab); c.draft = [c.draft.trimEnd(), text].filter(Boolean).join(' '); return; }
+  const box = $('#input'), v = box.value, pre = v.slice(0, box.selectionStart), post = v.slice(box.selectionEnd);
+  const ins = (pre && !/\s$/.test(pre) ? ' ' : '') + text + (post && !/^\s/.test(post) ? ' ' : '');
+  box.value = pre + ins + post; box.focus();
+  const at = (pre + ins).length; box.setSelectionRange(at, at); autosize();
+}
+
 // ------------------------------------------------------------ wiring
 $('#input').addEventListener('input', autosize);
 $('#input').addEventListener('keydown', e => {
@@ -600,6 +777,8 @@ $('#input').addEventListener('keydown', e => {
   }
 });
 $('#input').addEventListener('paste', e => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); attach(f); } });
+$('#clip').onclick = () => $('#file').click();
+$('#mic').onclick = () => dictate();
 $('#file').onchange = e => { attach([...e.target.files]); e.target.value = ''; };
 addEventListener('dragover', e => { if (state.current !== 'home') { e.preventDefault(); document.body.classList.add('dragging'); } });
 addEventListener('dragleave', () => document.body.classList.remove('dragging'));
@@ -616,6 +795,8 @@ document.addEventListener('click', e => {
   try { target = decodeURIComponent(target); } catch (err) { /* keep it as written */ }
   openNote(target, { side: e.shiftKey });
 });
+document.addEventListener('click', e => { if (e.target.matches('img.embed')) { $('#zoom img').src = e.target.src; $('#zoom img').alt = e.target.alt; $('#zoom').hidden = false; } });
+$('#zoom').onclick = () => { $('#zoom').hidden = true; };
 document.querySelectorAll('.side-tabs button').forEach(b => b.onclick = () => setPane(b.dataset.pane));
 $('#side-close').onclick = () => { $('#side').hidden = true; };
 $('#btn-settings').onclick = () => { buildSettings(); $('#settings').hidden = false; };
@@ -625,7 +806,9 @@ $('#btn-full').onclick = () => document.fullscreenElement ? document.exitFullscr
 addEventListener('keydown', e => {
   if (e.key === 'F11') { e.preventDefault(); $('#btn-full').click(); return; }  // page fullscreen, so Esc leaves it
   if (e.key === 'Escape') {
-    if (!$('#settings').hidden || !$('#about').hidden) { $('#settings').hidden = true; $('#about').hidden = true; }
+    if (!$('#zoom').hidden) $('#zoom').hidden = true;
+    else if (mic.rec) cancelDictation();
+    else if (!$('#settings').hidden || !$('#about').hidden) { $('#settings').hidden = true; $('#about').hidden = true; }
     else if (state.current !== 'home' && chat(state.current).busy) stop();
     else $('#side').hidden = true;
   }
@@ -638,6 +821,7 @@ addEventListener('keydown', e => {
     if (e.key === '0') { e.preventDefault(); show('home'); }
     else if (/^[1-9]$/.test(e.key) && state.tabs[+e.key - 1]) { e.preventDefault(); show(state.tabs[+e.key - 1].id); }
     else if (e.key === 'b') { e.preventDefault(); setRail(!settings.railHidden); }
+    else if (e.key.toLowerCase() === 'm' && mic.on && state.current !== 'home') { e.preventDefault(); dictate(); }
     else if (e.key === '.' && state.current !== 'home') { e.preventDefault(); $('#side').hidden = !$('#side').hidden; }
   }
 });
@@ -661,6 +845,9 @@ $('#about').addEventListener('click', e => { if (e.target.id === 'about') $('#ab
   $('#about-port').textContent = cfg.port;
   $('#about-mode').textContent = cfg.permission_mode;
   $('#about-data').textContent = cfg.data;
+  mic.on = !!cfg.voice && !!navigator.mediaDevices && typeof MediaRecorder !== 'undefined';
+  $('#mic').hidden = !mic.on;
+  $('#about-vocab').textContent = cfg.data;
   settings = { ...structuredClone(DEFAULTS), ...saved, colors: { ...saved.colors }, accents: { ...saved.accents } };
   state.usage = usage;
   renderRail(); renderHome(); renderUsage(); buildStatus(); applyTheme();
@@ -670,10 +857,11 @@ $('#about').addEventListener('click', e => { if (e.target.id === 'about') $('#ab
   if (location.search === '?demo' && state.current !== 'home') {  // style check without spending a turn
     const c = chat(state.current); c.log.innerHTML = '';
     const u = el('div', 'msg user'); const b = el('div', 'bubble'); b.textContent = 'B, because every point of the ball has room around it.'; u.append(b);
-    const a = el('div', 'msg assistant'); const p = el('div', 'prose', render('## 1 Open sets\n\nRight. Let $(X,d)$ be a metric space; recall the open ball $B_r(x)=\\{y\\in X : d(x,y)<r\\}$, see [[Open Ball]].\n\n> [!note] Definition 1.2\n> A set $U\\subseteq X$ is **open** if for every $x\\in U$ there is $\\varepsilon>0$ with $B_\\varepsilon(x)\\subseteq U$.\n\n> [!note] Theorem 1.3\n> Every open ball is open. Moreover, for $y\\in B_r(x)$,\n> $$B_{r-d(x,y)}(y)\\subseteq B_r(x).$$\n\n| Set | Open in $\\mathbb{R}$? |\n|---|---|\n| $(0,1)$ | yes |\n| $[0,1)$ | no |\n\n**Question.** Which step of the proof uses the triangle inequality?\n\nA. Choosing $\\varepsilon$\n\nB. Showing $d(x,z)<r$\n\nConfidence 1 to 5?'));
+    const a = el('div', 'msg assistant'); const p = el('div', 'prose', render('## 1 Open sets\n\nRight. Let $(X,d)$ be a metric space; recall the open ball $B_r(x)=\\{y\\in X : d(x,y)<r\\}$, see [[Open Ball]].\n\n> [!note] Definition 1.2\n> A set $U\\subseteq X$ is **open** if for every $x\\in U$ there is $\\varepsilon>0$ with $B_\\varepsilon(x)\\subseteq U$.\n\n> [!note] Theorem 1.3\n> Every open ball is open. Moreover, for $y\\in B_r(x)$,\n> $$B_{r-d(x,y)}(y)\\subseteq B_r(x).$$\n\n| Set | Open in $\\mathbb{R}$? |\n|---|---|\n| $(0,1)$ | yes |\n| $[0,1)$ | no |\n\n**Question.** Which step of the proof uses the triangle inequality?\n\n**A.** Choosing $\\varepsilon$\n**B.** Showing $d(x,z)<r$\n\nConfidence: low, mid or high?'));
     a.append(p); c.log.append(u, a); enhance(p);
   }
   loadOverview();
+  morning();
   // Windows only: an app window resets its icon when the page loads, so ask for the sharp one afterwards.
   for (const delay of [800, 3000]) setTimeout(() => api('/api/window-icon', { method: 'POST' }).catch(() => {}), delay);
 })();

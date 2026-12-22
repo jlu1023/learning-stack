@@ -56,6 +56,8 @@ The engine and the Study Desk server need nothing beyond Python's standard libra
 
 - PyYAML (MIT): used for frontmatter when installed; otherwise a built-in reader is used.
 - mermaid-cli (MIT): diagram checks and roadmap images.
+- faster-whisper (MIT), with its dependencies (CTranslate2, NumPy and others) and the Whisper model weights it downloads (MIT): Study Desk's optional dictation.
+- pypdfium2 (Apache-2.0 or BSD-3-Clause; it bundles PDFium, BSD-3-Clause and Apache-2.0) and Pillow (MIT-CMU): Study Desk's optional lecture-diagram cutter, `plugin/app/tools/diagrams/diagrams.py`.
 - Obsidian and its community plugins (Dataview, LaTeX Suite, Linter, Update Time on Edit, Granola Meetings Simple Sync), and Granola.
 - For the test suite only: pytest (MIT), and NetworkX (BSD-3-Clause) and PyYAML, which the parity tests compare the built-in code against.
 

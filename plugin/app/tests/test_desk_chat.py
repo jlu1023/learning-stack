@@ -64,9 +64,34 @@ def test_tutor_command_resumes_and_blocks_askuserquestion(running, client):
     assert tutor.command("XX201")[-2:] == ["--resume", "abc"]
 
 
+def test_each_tab_is_told_which_lecture_diagrams_it_can_show(running, client, vault):
+    client.get_json("/api/config")
+    (vault / "Courses/XX201/1 Basics/Alpha.md").write_text(
+        "# Alpha\n\n%% diagram:start %%\n## Diagram\n\n![[alpha-sketch.png|520]]\n\n*The sketch (slide 2)*\n"
+        "%% diagram:end %%\n\n![[not-in-a-block.png]]\n![[bad%name.png|300]]\n", encoding="utf-8")
+    (vault / "Courses/YY202/1 Spaces/Limit.md").write_text(
+        "%% diagram:start %%\n![[yy-ball.png|400]]\n![[bad%name.png|300]]\n%% diagram:end %%\n", encoding="utf-8")
+    running.desk.notes.built = 0          # the index is rebuilt, as it is every few minutes
+    note = lambda tab: (lambda cmd: cmd[cmd.index("--append-system-prompt") + 1])(running.desk.tutor.command(tab))
+    xx, yy, general = note("XX201"), note("YY202"), note("General")
+    assert "![[alpha-sketch.png|520]]" in xx and "yy-ball" not in xx and "not-in-a-block" not in xx
+    assert "![[yy-ball.png|400]]" in yy and "alpha-sketch" not in yy
+    assert "alpha-sketch" in general and "yy-ball" in general
+    for text in (xx, yy, general):
+        assert "bad%name" not in text and not set('"%\r\n') & set(text)
+    assert vault.joinpath("Courses/XX201/1 Basics/Alpha.md").read_text(encoding="utf-8").startswith("# Alpha")
+
+
+def test_no_diagrams_no_list(running, client):
+    client.get_json("/api/config")
+    cmd = running.desk.tutor.command("XX201")
+    assert "lecture diagrams you can show" not in cmd[cmd.index("--append-system-prompt") + 1]
+
+
 def test_the_system_note_is_generic_and_keeps_its_instructions():
     for needed in ("$...$", "$$...$$", "LaTeX", "[[Note Name]]", "clickable", "AskUserQuestion does not exist here",
-                   "plain text", "wait for the user's typed reply", "the method skill"):
+                   "plain text", "wait for the user's typed reply", "the method skill", "Diagram heading",
+                   "never with the question", "Never invent a file name", "bold letter (**A.**", "letters of multiple-choice options"):
         assert needed in SYSTEM_NOTE, needed
     # safe to pass through a Windows command shim: no quote or percent characters, one line
     assert not set('"%\r\n') & set(SYSTEM_NOTE)
@@ -205,6 +230,15 @@ def test_attached_photos_are_named_to_the_tutor(running, client):
     path = json.loads(body)["path"]
     events = client.chat("General", "see this", images=[path])
     assert f"read this image file: {path}" in text_of(events)
+
+
+def test_attached_files_are_named_to_the_tutor_as_files(running, client):
+    client.get_json("/api/config")
+    headers = {**HEADER, "Content-Type": "application/octet-stream", "X-Filename": "Problem%20sheet%203.pdf"}
+    path = json.loads(client.post("/api/upload", body=b"%PDF-1.4", headers=headers)[2])["path"]
+    photo = json.loads(client.post("/api/upload", body=b"\x89PNG", headers={**HEADER, "Content-Type": "image/png"})[2])["path"]
+    text = text_of(client.chat("General", "look", images=[path, photo]))
+    assert f"[File I attached, read it: {path}]" in text and f"[Photo of my working, read this image file: {photo}]" in text
 
 
 def test_closing_the_desk_stops_every_tutor_process(running, client):

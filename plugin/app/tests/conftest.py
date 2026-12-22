@@ -19,6 +19,7 @@ from studydesk import server as desk_server  # noqa: E402
 
 FAKE_CLAUDE = TESTS / "fake_claude.py"
 STUB_ENGINE = TESTS / "stub_engine.py"
+RECENT_ENGINE = TESTS / "recent_engine.py"
 HEADER = {"X-Study-Desk": "1"}
 
 

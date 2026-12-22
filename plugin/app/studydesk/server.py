@@ -27,6 +27,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from . import voice
+
 APP_DIR = Path(__file__).resolve().parent.parent
 STATIC = APP_DIR / "static"
 ENGINE = APP_DIR.parent / "engine" / "vl.py"
@@ -39,7 +41,10 @@ PERMISSION_MODES = ("auto", "acceptEdits", "manual", "default", "dontAsk", "plan
 DEFAULT_PERMISSION_MODE = "auto"
 IDLE_SECONDS = 20 * 60
 OVERVIEW_SECONDS = 600
-MAX_UPLOAD = 20 * 1024 * 1024
+MAX_UPLOAD = 20 * 1024 * 1024   # each attachment
+# Attachments: photos by their content type, other files by their name's ending.
+UPLOAD_IMAGES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}
+UPLOAD_FILES = frozenset(".pdf .docx .pptx .xlsx .csv .txt .md .tex .json .py .r .ipynb".split())
 MAX_JSON = 1024 * 1024
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -74,6 +79,28 @@ def default_data_dir(env=None, platform: str | None = None, home: Path | None = 
         return home / "Library" / "Application Support" / "StudyDesk"
     base = env.get("XDG_DATA_HOME")
     return (Path(base) if base else home / ".local" / "share") / "study-desk"
+
+
+MORNING = {"command": "/learn:quiz mixed 20", "from": "05:00"}
+
+
+def morning_options(value) -> dict | None:
+    """The morning review's settings from `"morning"` in config.json: `false`
+    turns it off; otherwise a command (one line, starting with /) and the time
+    the study day starts ("HH:MM"), each falling back to the default."""
+    if value is False:
+        return None
+    value = value if isinstance(value, dict) else {}
+    out = dict(MORNING)
+    command = value.get("command")
+    if isinstance(command, str) and command.strip().startswith("/") and len(command) <= 200 \
+            and not re.search(r"[\r\n]", command):
+        out["command"] = command.strip()
+    start = value.get("from")
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", start) if isinstance(start, str) else None
+    if m and int(m.group(1)) < 24 and int(m.group(2)) < 60:
+        out["from"] = f"{int(m.group(1)):02d}:{m.group(2)}"
+    return out
 
 
 def build_tabs(courses) -> list[dict]:
@@ -215,12 +242,17 @@ SYSTEM_NOTE = (
     "which exists only because a terminal cannot render LaTeX). Mermaid code blocks render as diagrams. "
     "A [[Note Name]] wikilink, or a Markdown link to a note file, is clickable and opens that note beside "
     "the chat, so link the node you are teaching or testing when its name is not itself the answer. "
-    "AskUserQuestion does not exist here: ask every question as plain text (multiple-choice options on "
-    "their own lines as A, B, C, D), ask for confidence in the same message, then stop and wait for the "
-    "user's typed reply. Emphasis is sparse and always means the same thing: bold only the term being "
-    "defined in a definition and the hypotheses of a theorem (so the conditions stand apart from the "
-    "conclusion); no other bold, no colour, no highlighting, and no emphasis at all inside a question, "
-    "where it would give the answer away. Everything else (the method skill, Teaching Style, recording "
+    "Some notes hold lecture diagrams under a Diagram heading, as ![[file.png|width]] lines with a caption. Repeat "
+    "such a line on its own line in your reply, exactly as the note has it, and the diagram appears in the chat. "
+    "When teaching an idea whose note has one, show it without being asked; in a quiz, show it only after the "
+    "user has answered, never with the question. Never invent a file name. "
+    "AskUserQuestion does not exist here: ask every question as plain text, multiple-choice options each on "
+    "its own line with a bold letter (**A.**, **B.**, ...) as a tight list, ask for confidence (low, mid or high) "
+    "in the same message (a number typed after the letter, as in B4, is confidence too), then stop and wait for "
+    "the user's typed reply. Emphasis is sparse and always means the same thing: bold only the term being "
+    "defined in a definition, the hypotheses of a theorem (so the conditions stand apart from the "
+    "conclusion) and the letters of multiple-choice options; no other bold, no colour, no highlighting, and no "
+    "emphasis at all in the wording of a question or its options, where it would give the answer away. Everything else (the method skill, Teaching Style, recording "
     "through the engine) applies unchanged."
 )
 
@@ -247,6 +279,7 @@ class Tutor:
         if course:
             course = re.sub(r'["%\r\n]', "", course)
             note += f" This tab is the {course} compartment: stay on {course} unless the user asks otherwise."
+        note += self.desk.diagram_list(course)
         cmd = [*self.desk.claude_argv(), "-p", "--input-format", "stream-json", "--output-format", "stream-json",
                "--verbose", "--include-partial-messages",
                "--permission-mode", self.desk.permission_mode,
@@ -373,6 +406,44 @@ class Tutor:
 
 
 # ---------------------------------------------------------------- overview
+def course_due(due: dict, code: str, recent: bool) -> dict:
+    """One course's share of `due mixed`.
+
+    With `recent` (an engine that knows `--order recent`) the items keep the
+    engine's order: fresh ones first, most recently quizzed first, then the
+    `stale` (long-overdue) ones, which are counted apart: a quiz keeps about
+    one question in four for them. From an older engine nothing is stale
+    (`stale` is None) and the list is most overdue first.
+    """
+    mine = [d for d in due.get("due") or [] if isinstance(d, dict) and d.get("course") == code]
+    if not recent:
+        mine.sort(key=lambda d: -(d.get("overdue_days") or 0))
+    stale = sum(1 for d in mine if d.get("stale")) if recent else None
+    redos = due.get("redos")
+    return {
+        "due": len(mine) - (stale or 0),
+        "stale": stale,
+        "due_items": [
+            {"name": d.get("name"), "overdue_days": d.get("overdue_days", 0), "stale": bool(d.get("stale")),
+             "mastery": (d.get("state") or {}).get("mastery")}
+            for d in mine[:40]
+        ],
+        "redos": None if redos is None else sum(
+            1 for r in redos if isinstance(r, dict) and str(r.get("course", "")).upper() == code.upper()),
+    }
+
+
+def exams_of(due: dict | None) -> list[dict]:
+    """Upcoming exams as the engine reports them (course, ISO date, days to
+    go, revision mode), or none."""
+    out = []
+    for e in (due or {}).get("exams") or []:
+        if isinstance(e, dict) and e.get("course") and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(e.get("exam", ""))):
+            out.append({"course": str(e["course"]), "exam": str(e["exam"]),
+                        "days_to_go": e.get("days_to_go"), "revision": bool(e.get("revision"))})
+    return out
+
+
 class Overview:
     """Cached dashboard data. Engine calls can take seconds each on a large
     folder, so they run in a small pool and the last good answer is served
@@ -385,9 +456,16 @@ class Overview:
         self.building = False
         self.lock = threading.Lock()
         self.stats_supported: bool | None = None   # unknown until the engine is asked once
+        self.recent_supported: bool | None = None  # `due --order recent`: likewise
 
     def summarise_course(self, code: str) -> dict:
-        """Per-unit progress for one course, from `graph` and `unit all`."""
+        """Per-unit progress for one course, from `graph` and `unit all`.
+
+        Units and nodes the engine marks `on_request` (a module studied only
+        when the learner asks for it) are neither shown nor counted; the tutor
+        still reaches them through `graph` and `unit N` when asked. An engine
+        without the mark shows everything.
+        """
         graph = self.desk.run_engine("graph", code)
         try:
             units = self.desk.run_engine("unit", code, "all").get("units") or []
@@ -396,7 +474,7 @@ class Overview:
         by_unit: dict = {}
         levels: dict = {}
         for node in graph.get("nodes") or []:
-            if node.get("type") in ("proof", "example") or "proof_state" in node:
+            if node.get("type") in ("proof", "example") or "proof_state" in node or node.get("on_request"):
                 continue
             level = (node.get("state") or {}).get("mastery") or "unseen"
             levels[level] = levels.get(level, 0) + 1
@@ -406,7 +484,7 @@ class Overview:
         if units is not None:
             out_units = []
             for u in units:
-                if not isinstance(u, dict):
+                if not isinstance(u, dict) or u.get("on_request"):
                     continue
                 counts = by_unit.get(u.get("unit"), {})
                 out_units.append({
@@ -416,9 +494,26 @@ class Overview:
                 })
         return {"course": code, "levels": levels, "nodes": sum(levels.values()), "units": out_units}
 
+    def due(self) -> dict:
+        """`due mixed`, most recent first with long-overdue (`stale`) items
+        last, from an engine that knows `--order recent`; else the older
+        engine's plain `due mixed`, most overdue first, with nothing stale."""
+        if self.recent_supported is not False:
+            try:
+                out = self.desk.run_engine("due", "mixed", "--order", "recent")
+                self.recent_supported = True
+                return out
+            except EngineError:
+                if self.recent_supported:
+                    raise
+        out = self.desk.run_engine("due", "mixed")
+        self.recent_supported = False
+        return out
+
     def stats(self) -> dict | None:
-        """Retention figures, if this engine has a `stats` command. The public
-        engine has none yet, so the page simply shows no retention line."""
+        """Retention figures (`attempts`, and `reviews` as n, passed and rate)
+        from an engine with a `stats` command; None from an older engine, and
+        the page then shows no retention line."""
         if self.stats_supported is False:
             return None
         try:
@@ -427,7 +522,9 @@ class Overview:
             self.stats_supported = False
             return None
         self.stats_supported = True
-        return {k: out.get(k) for k in ("attempts", "reviews")}
+        attempts, reviews = out.get("attempts"), out.get("reviews")
+        return {"attempts": attempts if isinstance(attempts, int) else 0,
+                "reviews": reviews if isinstance(reviews, dict) else None}
 
     def build(self) -> None:
         try:
@@ -437,7 +534,7 @@ class Overview:
                 errors["folder"] = layout["error"]
             courses_list = layout["courses"]
             with ThreadPoolExecutor(max_workers=3) as pool:
-                due_f = pool.submit(self.desk.run_engine, "due", "mixed")
+                due_f = pool.submit(self.due)
                 stats_f = pool.submit(self.stats)
                 course_f = {c: pool.submit(self.summarise_course, c) for c in courses_list}
             courses: dict = {}
@@ -452,24 +549,19 @@ class Overview:
             except Exception as exc:     # no `due`: the Due and Redos columns are hidden
                 errors["due"] = str(exc)
             items = (due or {}).get("due") or []
-            redos = (due or {}).get("redos")
+            recent = bool(self.recent_supported)
             for code in courses:
                 if due is None:
-                    courses[code].update(due=None, due_items=[], redos=None)
-                    continue
-                mine = [d for d in items if d.get("course") == code]
-                courses[code]["due"] = len(mine)
-                courses[code]["due_items"] = [
-                    {"name": d.get("name"), "overdue_days": d.get("overdue_days", 0),
-                     "mastery": (d.get("state") or {}).get("mastery")}
-                    for d in sorted(mine, key=lambda d: -(d.get("overdue_days") or 0))[:40]
-                ]
-                courses[code]["redos"] = None if redos is None else sum(
-                    1 for r in redos if str(r.get("course", "")).upper() == code.upper())
+                    courses[code].update(due=None, stale=None, due_items=[], redos=None)
+                else:
+                    courses[code].update(course_due(due, code, recent))
+            stale_total = sum(1 for d in items if d.get("stale")) if recent else None
             self.data = {
                 "date": (due or {}).get("date", ""), "courses": courses, "errors": errors,
                 "course_codes": courses_list,
-                "due_total": None if due is None else due.get("due_total", len(items)),
+                "due_total": None if due is None else len(items) - (stale_total or 0),
+                "stale_total": stale_total,
+                "exams": exams_of(due),
                 "stats": stats_f.result(), "built": time.time(),
             }
             self.built = time.time()
@@ -488,6 +580,10 @@ class Overview:
 # ---------------------------------------------------------------- notes
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp")
 SKIP_DIRS = ("_archive", "node_modules")
+# A note's lecture diagrams, as tools/diagrams/diagrams.py writes them.
+DIAGRAM_BLOCK = re.compile(r"%% diagram:start %%(.*?)%% diagram:end %%", re.S)
+DIAGRAM_EMBED = re.compile(r"!\[\[[^\]\n]+\.(?:png|jpe?g|gif|svg|webp)(?:\|\d+(?:x\d+)?)?\]\]", re.I)
+MAX_DIAGRAMS = 150      # per tab, so the tutor's instructions stay a sensible size
 
 
 class NoteIndex:
@@ -497,6 +593,29 @@ class NoteIndex:
         self.assets: dict[str, Path] = {}
         self.built = 0.0
         self.roots: tuple = ()
+        self._diagrams: tuple | None = None
+
+    def diagrams(self) -> list[tuple[str, str]]:
+        """(note path, embed line) for every diagram in a diagram block,
+        read from the notes (never written) and kept until the index is rebuilt."""
+        self.ensure()
+        if self._diagrams is not None and self._diagrams[0] == self.built:
+            return self._diagrams[1]
+        found: list[tuple[str, str]] = []
+        for paths in self.names.values():
+            for p in paths:
+                try:
+                    if p.stat().st_size > 2_000_000:
+                        continue
+                    text = p.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                if "%% diagram:start %%" not in text:
+                    continue
+                for block in DIAGRAM_BLOCK.findall(text):
+                    found += [(p.as_posix(), m) for m in DIAGRAM_EMBED.findall(block)]
+        self._diagrams = (self.built, found)
+        return found
 
     def ensure(self) -> None:
         roots = tuple(self.desk.roots())
@@ -524,7 +643,8 @@ class Desk:
     """One running app: a study folder, a data folder and the tutor."""
 
     def __init__(self, folder, data, port: int = DEFAULT_PORT, permission_mode: str = DEFAULT_PERMISSION_MODE,
-                 model: str = "", engine: Path = ENGINE, python: str | None = None) -> None:
+                 model: str = "", engine: Path = ENGINE, python: str | None = None,
+                 voice_model: str = "small", voice_language: str = "en", morning=None) -> None:
         self.folder = Path(folder).expanduser().resolve()
         if not self.folder.is_dir():
             raise ValueError(f"not a folder: {self.folder}")
@@ -537,6 +657,9 @@ class Desk:
         self.uploads.mkdir(parents=True, exist_ok=True)
         self.settings_file = self.data / "settings.json"
         self.usage_file = self.data / "usage.json"
+        self.vocab_file = self.data / "vocab.json"      # dictation word lists, edited by hand
+        self.voice = voice.Transcriber(voice_model or "small", voice_language)
+        self.morning = morning_options(morning)
         self.port = port
         self.permission_mode = permission_mode
         self.model = model
@@ -665,6 +788,25 @@ class Desk:
         return {"name": p.stem, "path": self.relative(p),
                 "markdown": p.read_text(encoding="utf-8", errors="replace")}
 
+    def diagram_list(self, course: str | None) -> str:
+        """The lecture diagrams a tab's tutor may show, so it knows of them
+        without opening a note first: a course tab gets those in its course's
+        notes, a tab with no course all of them. Empty when there are none."""
+        try:
+            found = self.notes.diagrams()
+        except Exception:      # a folder that cannot be read: the tutor works without the list
+            return ""
+        marker = f"/{course.lower()}/" if course else None
+        lines = list(dict.fromkeys(line for path, line in found if (marker is None or marker in path.lower())
+                                   and not re.search(r'["%]', line)))   # nothing a command line could misread
+        if not lines:
+            return ""
+        # One line, like the rest of the note, so a Windows command shim passes it whole.
+        return (" The lecture diagrams you can show in this tab, by the rule above. When one shows the very idea "
+                "you are explaining, in ordinary chat as well as in a lesson, include its line even if you have not "
+                "opened the note, with one short line in italics under it saying what to look at: "
+                + " ".join(lines[:MAX_DIAGRAMS]))
+
     def asset(self, name: str) -> Path:
         self.notes.ensure()
         p = self.notes.assets.get(name.replace("\\", "/").rsplit("/", 1)[-1].lower())
@@ -690,22 +832,40 @@ class Desk:
         tmp.write_text(json.dumps(body, indent=1), encoding="utf-8")
         os.replace(tmp, self.settings_file)
 
-    UPLOAD_EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}
+    UPLOAD_EXT = UPLOAD_IMAGES
 
-    def save_upload(self, ext: str, body: bytes) -> Path:
-        for old in self.uploads.iterdir():  # working photos are throwaway: keep a week
+    @staticmethod
+    def upload_kind(content_type: str, filename: str) -> tuple[str, str]:
+        """(extension, label) for an attachment, or HttpError 415.
+
+        A photo goes by its content type. Any other file goes by its name's
+        ending, since browsers give many of these no content type or a wrong
+        one; its name (sanitised) is kept, as it says what the file is.
+        """
+        ext = UPLOAD_IMAGES.get(content_type.split(";")[0].strip().lower())
+        if ext:
+            return ext, ""
+        name = Path(unquote(filename).replace("\\", "/").replace("\x00", "")).name
+        ext = Path(name).suffix.lower()
+        if ext not in UPLOAD_FILES:
+            raise HttpError(415, "images, PDF, Word, PowerPoint, Excel and text files only")
+        label = re.sub(r"[^\w.() -]+", "_", Path(name).stem)[:60].strip(" .") or "file"
+        return ext, "-" + label
+
+    def save_upload(self, ext: str, body: bytes, label: str = "") -> Path:
+        for old in self.uploads.iterdir():  # attachments are throwaway: keep a week
             try:
                 if time.time() - old.stat().st_mtime > 7 * 86400:
                     old.unlink()
             except OSError:
                 pass
         stamp = f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() // 1000 % 1000000:06d}"
-        path = self.uploads / f"working-{stamp}{ext}"
+        path = self.uploads / f"{'file' if label else 'working'}-{stamp}{label}{ext}"
         path.write_bytes(body)
         return path
 
     def chat_text(self, body) -> str:
-        """The message for the tutor, with any attached photos named as files."""
+        """The message for the tutor, with any attached photos and files named by path."""
         if not isinstance(body, dict):
             raise HttpError(400, "the message must be an object")
         text = str(body.get("text", "")).strip()
@@ -713,16 +873,17 @@ class Desk:
             raise HttpError(400, "empty message")
         images = body.get("images") or []
         if not isinstance(images, list):
-            raise HttpError(400, "unknown image")
+            raise HttpError(400, "unknown attachment")
         uploads = self.uploads.resolve()
         for path in images:
             try:
                 p = Path(str(path)).resolve()
             except (OSError, ValueError):
-                raise HttpError(400, "unknown image") from None
+                raise HttpError(400, "unknown attachment") from None
             if uploads not in p.parents or not p.is_file():
-                raise HttpError(400, "unknown image")
-            text += f"\n\n[Photo of my working, read this image file: {p}]"
+                raise HttpError(400, "unknown attachment")
+            text += (f"\n\n[File I attached, read it: {p}]" if p.suffix.lower() in UPLOAD_FILES
+                     else f"\n\n[Photo of my working, read this image file: {p}]")
         return text
 
     def close(self) -> None:
@@ -786,7 +947,8 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(400, "bad Content-Length")
         if length > limit:
             self.body_read = False
-            raise HttpError(413, "image over 20 MB" if limit == MAX_UPLOAD else "request too large")
+            raise HttpError(413, {MAX_UPLOAD: "over 20 MB", voice.MAX_BYTES: "recording over 10 minutes"}.get(
+                limit, "request too large"))
         return self.rfile.read(length)
 
     def linger(self) -> None:
@@ -884,6 +1046,7 @@ class Handler(BaseHTTPRequestHandler):
                 "library": str(lay["library"]) if lay["library"] else None, "frontend": lay["frontend"],
                 "error": lay["error"], "ready": desk.layout_ready.is_set(), "port": desk.port,
                 "permission_mode": desk.permission_mode, "data": str(desk.data),
+                "voice": voice.available(), "morning": desk.morning,
             })
         elif route == ("GET", "overview") and len(parts) == 1:
             self.send_json(desk.overview.get(force=query.get("refresh") not in (None, "", "0")))
@@ -901,10 +1064,10 @@ class Handler(BaseHTTPRequestHandler):
         elif route == ("GET", "usage") and len(parts) == 1:
             self.send_json({"rate": desk.tutor.rate, "totals": desk.tutor.totals})
         elif route == ("POST", "upload") and len(parts) == 1:
-            ext = desk.UPLOAD_EXT.get(self.headers.get("Content-Type", "").split(";")[0].strip().lower())
-            if ext is None:
-                raise HttpError(415, "PNG, JPEG, WebP or GIF only")
-            self.send_json({"path": str(desk.save_upload(ext, self.read_body(MAX_UPLOAD)))})
+            ext, label = desk.upload_kind(self.headers.get("Content-Type", ""), self.headers.get("X-Filename", ""))
+            self.send_json({"path": str(desk.save_upload(ext, self.read_body(MAX_UPLOAD), label))})
+        elif route == ("POST", "voice") and len(parts) == 2:
+            self.dictation(parts[1])
         elif route == ("POST", "window-icon") and len(parts) == 1:
             # Called by the page after it loads: swap the scaled-up favicon for the real icon,
             # and keep it there (the browser puts its own back from time to time).
@@ -930,6 +1093,27 @@ class Handler(BaseHTTPRequestHandler):
                 raise HttpError(404, "not found")
         else:
             raise HttpError(404, "not found")
+
+    def dictation(self, which: str) -> None:
+        """`warm`: start loading the speech model while the user talks. A tab
+        id: transcribe the posted samples with that tab's word list. The audio
+        stays in memory and is never written or logged."""
+        desk = self.desk
+        if which == "warm":
+            desk.voice.warm()
+            self.send_json({"ok": True})
+            return
+        tab = desk.tab(which)["id"]
+        if not voice.available():
+            raise HttpError(503, voice.INSTALL)
+        body = self.read_body(voice.MAX_BYTES)
+        try:
+            text = desk.voice(body, voice.prompt_for(desk.vocab_file, tab))
+        except ValueError as e:
+            raise HttpError(400, str(e)) from None
+        except ImportError:
+            raise HttpError(503, voice.INSTALL) from None
+        self.send_json({"text": text})
 
     def chat(self, tab: str) -> None:
         """Stream the tutor's reply as Server-Sent Events, flushed line by line."""
