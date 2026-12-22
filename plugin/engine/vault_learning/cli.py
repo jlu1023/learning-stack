@@ -8,6 +8,7 @@
   record NOTE --result pass|fail [--confidence 1-5] [--cue CUE] [--stage 1-4]
                                                      apply a lock-in or review result and log it (--stage: proofs only)
   proofs [COURSE|mixed] [--limit N]                  the proof track: due and new proofs (JSON)
+  anki push [COURSE|mixed] [--dry-run] | anki pull   optional phone reviews: due items as Anki cards, and answers back
   stats [COURSE|mixed] [--since YYYY-MM-DD]          retention by review gap, confidence and cue, from the attempt log (JSON)
   index [--dry-run]                                  regenerate _meta/Vault Index.md (also run by `roadmap all`)
   unit COURSE [all|next|N]                           teaching units (lecture, week, module) and their primers (JSON)
@@ -377,6 +378,8 @@ def main(argv=None) -> int:
                    help="1 or 2 (low): a pass keeps its rung and level; 5 (high): a pass climbs two rungs")
     p.add_argument("--cue", choices=CUES, default=None,
                    help="how the question was dressed (logged only; never changes the schedule)")
+    p = sub.add_parser("anki"); p.add_argument("action", choices=["push", "pull"])
+    p.add_argument("course", nargs="?", default="mixed"); p.add_argument("--dry-run", action="store_true")
     p = sub.add_parser("stats"); p.add_argument("course", nargs="?", default="mixed")
     p.add_argument("--since", default=None, help="YYYY-MM-DD")
     p = sub.add_parser("proofs"); p.add_argument("course", nargs="?", default="mixed")
@@ -465,6 +468,8 @@ def _run(args) -> int:
         out = show_json(v, args.note)
     elif args.cmd == "record":
         out = record_json(v, args.note, args.result, today, args.stage, args.confidence, args.cue)
+    elif args.cmd == "anki":
+        out = anki_json(v, args.action, args.course, today, args.dry_run)
     elif args.cmd == "stats":
         try:
             since = dt.date.fromisoformat(args.since) if args.since else None
@@ -473,6 +478,27 @@ def _run(args) -> int:
         out = stats(v, args.course, since)
     print(json.dumps(out, indent=1, default=str))
     return 0
+
+
+def anki_json(v: Vault, action: str, course: str, today: dt.date, dry_run: bool = False) -> dict:
+    """Phone reviews through AnkiConnect (anki.py). Anki not open is a JSON error."""
+    from . import anki
+    try:
+        if action == "push":
+            return anki.push(v, due_items(v, course, today, 0)["due"], dry_run=dry_run)
+        exams = read_exams(v)
+
+        def rec(rel, passed, confidence, when):
+            if not v.exists(rel):
+                return "missing"
+            last = (read_proof_state(v, rel).proof_last if kind_of(v.note(rel)) == "proof"
+                    else read_state(v, rel).last_quizzed)
+            if last and last >= when:
+                return None
+            return record_result(v, rel, passed, when, confidence=confidence, source="anki", exams=exams)
+        return anki.pull(rec)
+    except anki.AnkiError as e:
+        raise EngineError(str(e)) from None
 
 
 def doctor_json() -> dict:
