@@ -7,7 +7,7 @@
                                                      due reviews and Error Log redos, each marked stale or not (JSON)
   relearn add|drop NOTE... | relearn list [COURSE|mixed]
                                                      notes to relearn: kept out of due and grill until passed
-  show NOTE                                          learner state of one note and its newest held_as lines (JSON)
+  show NOTE                                          one note's learner state, last cues and newest held_as lines (JSON)
   record NOTE --result pass|fail [--confidence 1-5] [--cue CUE] [--stage 1-4]
                                                      apply a lock-in or review result and log it (--stage: proofs only)
   proofs [COURSE|mixed] [--limit N]                  the proof track: due and new proofs (JSON)
