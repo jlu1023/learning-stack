@@ -23,6 +23,8 @@ LADDER = [1, 3, 7, 21, 60]
 SECURE_AFTER_DAYS = 3
 MASTERED_AFTER_DAYS = 21
 FAILS_TO_DROP = 2   # consecutive fails before the level drops
+LOW_CONFIDENCE = 2   # a pass at or below this keeps its rung and level (the "low" band)
+HIGH_CONFIDENCE = 5  # a pass at this climbs two rungs (the "high" band)
 FIELDS = ["mastery", "mastery_since", "last_quizzed", "review", "review_interval", "fail_streak"]
 LEARNING_DIR = "Courses/_learning"
 PROGRESS_REL = f"{LEARNING_DIR}/progress.md"
@@ -83,8 +85,16 @@ class State:
         return {k: (v.isoformat() if isinstance(v, dt.date) else v) for k, v in d.items()}
 
 
-def apply_result(s: State, passed: bool, today: dt.date) -> State:
-    """Pure transition function; the method skill, 'Spacing and interleaving'."""
+def apply_result(s: State, passed: bool, today: dt.date, confidence: int | None = None) -> State:
+    """Pure transition function; the method skill, 'Spacing and interleaving'.
+
+    `confidence` (1 to 5, optional; the skills use 2, 3 and 5 for the low, mid
+    and high bands) shapes a pass: at 1 or 2 the rung and the level stay where
+    they are (a guess is not evidence), at 5 the rung moves up two. A fail
+    ignores it. A first pass on an unseen node always makes it learning.
+    """
+    low = passed and confidence is not None and confidence <= LOW_CONFIDENCE
+    steps = 2 if passed and confidence is not None and confidence >= HIGH_CONFIDENCE else 1
     lvl = LEVELS.index(s.mastery)
     n = State(**asdict(s))
     n.last_quizzed = today
@@ -94,13 +104,18 @@ def apply_result(s: State, passed: bool, today: dt.date) -> State:
             n.mastery, n.mastery_since, n.review_interval = "learning", today, LADDER[0]
         else:
             since = s.mastery_since or today
-            if s.mastery == "learning" and (today - since).days >= SECURE_AFTER_DAYS:
+            if low:
+                pass
+            elif s.mastery == "learning" and (today - since).days >= SECURE_AFTER_DAYS:
                 n.mastery, n.mastery_since = "secure", today
             elif s.mastery == "secure" and (today - since).days >= MASTERED_AFTER_DAYS:
                 n.mastery, n.mastery_since = "mastered", today
             cur = s.review_interval or LADDER[0]
             higher = [x for x in LADDER if x > cur]
-            n.review_interval = higher[0] if higher else LADDER[-1]
+            if low:
+                n.review_interval = cur
+            else:
+                n.review_interval = higher[steps - 1] if len(higher) >= steps else LADDER[-1]
     else:
         # one fail brings the node back tomorrow; only a second fail in a row drops the level
         n.fail_streak = s.fail_streak + 1

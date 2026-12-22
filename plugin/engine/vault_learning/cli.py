@@ -5,8 +5,10 @@
   next COURSE                                        next node to teach (JSON)
   due [COURSE|mixed] [--limit N]                     due reviews (with each one's newest held_as) and Error Log redos (JSON)
   show NOTE                                          learner state of one note and its newest held_as lines (JSON)
-  record NOTE --result pass|fail [--stage 1-4]       apply a lock-in or review result (--stage: proofs only)
+  record NOTE --result pass|fail [--confidence 1-5] [--cue CUE] [--stage 1-4]
+                                                     apply a lock-in or review result and log it (--stage: proofs only)
   proofs [COURSE|mixed] [--limit N]                  the proof track: due and new proofs (JSON)
+  stats [COURSE|mixed] [--since YYYY-MM-DD]          retention by review gap, confidence and cue, from the attempt log (JSON)
   index [--dry-run]                                  regenerate _meta/Vault Index.md (also run by `roadmap all`)
   unit COURSE [all|next|N]                           teaching units (lecture, week, module) and their primers (JSON)
   check-primer [COURSE|all] [--no-validate]          lint lecture primers (exit 1 if any fail)
@@ -29,8 +31,9 @@ import json
 import sys
 from pathlib import Path
 
-from .graph import (CourseGraph, canonical_code, course_moc_rel, course_spec, in_any_course, kind_of,
-                    roadmap_courses)
+from .graph import (CourseGraph, canonical_code, course_moc_rel, course_of, course_spec, in_any_course,
+                    kind_of, roadmap_courses)
+from .history import CUES, append_log, last_cues, read_log, stats
 from .index import write_index
 from .primer_check import check_all
 from .proofs import apply_proof_result, proofs_due, read_proof_progress, read_proof_state, write_proof_state
@@ -368,6 +371,12 @@ def main(argv=None) -> int:
     p.add_argument("--result", choices=["pass", "fail"], required=True)
     p.add_argument("--stage", type=int, choices=[1, 2, 3, 4], default=None,
                    help="proof notes only: the scaffold stage attempted")
+    p.add_argument("--confidence", type=int, choices=[1, 2, 3, 4, 5], default=None,
+                   help="1 or 2 (low): a pass keeps its rung and level; 5 (high): a pass climbs two rungs")
+    p.add_argument("--cue", choices=CUES, default=None,
+                   help="how the question was dressed (logged only; never changes the schedule)")
+    p = sub.add_parser("stats"); p.add_argument("course", nargs="?", default="mixed")
+    p.add_argument("--since", default=None, help="YYYY-MM-DD")
     p = sub.add_parser("proofs"); p.add_argument("course", nargs="?", default="mixed")
     p.add_argument("--limit", type=int, default=0)
     p = sub.add_parser("index"); p.add_argument("--dry-run", action="store_true")
@@ -453,7 +462,13 @@ def _run(args) -> int:
     elif args.cmd == "show":
         out = show_json(v, args.note)
     elif args.cmd == "record":
-        out = record_json(v, args.note, args.result, today, args.stage)
+        out = record_json(v, args.note, args.result, today, args.stage, args.confidence, args.cue)
+    elif args.cmd == "stats":
+        try:
+            since = dt.date.fromisoformat(args.since) if args.since else None
+        except ValueError:
+            raise EngineError(f"--since must be YYYY-MM-DD, not '{args.since}'") from None
+        out = stats(v, args.course, since)
     print(json.dumps(out, indent=1, default=str))
     return 0
 
@@ -496,27 +511,59 @@ def doctor_json() -> dict:
 
 def show_json(v: Vault, name: str) -> dict:
     rel = _find_note(v, name)
+    stem = Path(rel).stem
     out = {"note": rel, "state": read_state(v, rel).to_json(), "human_authored": v.note(rel).human_authored,
-           "held_as": read_learner_model(v).get(Path(rel).stem, [])[-2:]}
+           "last_cues": last_cues(read_log(v)).get(stem, [])[-3:],
+           "held_as": read_learner_model(v).get(stem, [])[-2:]}
     if kind_of(v.note(rel)) == "proof":
         out["proof_state"] = read_proof_state(v, rel).to_json()
     return out
 
 
-def record_json(v: Vault, name: str, result: str, today: dt.date, stage: int | None = None) -> dict:
-    rel = _find_note(v, name)
-    if kind_of(v.note(rel)) == "proof":
-        if stage is None:
-            raise EngineError(f"'{name}' is a proof: give --stage 1 to 4, the scaffold stage attempted")
-        before_p = read_proof_state(v, rel)
-        after_p = apply_proof_result(before_p, result == "pass", stage, today)
-        where = write_proof_state(v, rel, after_p)
-        return {"note": rel, "result": result, "stage": stage, "before": before_p.to_json(),
-                "after": after_p.to_json(), "written_to": where}
-    if stage is not None:
-        raise EngineError(f"--stage is for proof notes only, and '{name}' is not a proof")
-    before = read_state(v, rel)
-    after = apply_result(before, result == "pass", today)
-    where = write_state(v, rel, after)
-    return {"note": rel, "result": result, "before": before.to_json(),
-            "after": after.to_json(), "written_to": where}
+def record_json(v: Vault, name: str, result: str, today: dt.date, stage: int | None = None,
+                confidence: int | None = None, cue: str | None = None) -> dict:
+    return record_result(v, _find_note(v, name), result == "pass", today, stage=stage,
+                         confidence=confidence, cue=cue)
+
+
+def record_result(v: Vault, rel: str, passed: bool, today: dt.date, stage: int | None = None,
+                  confidence: int | None = None, cue: str | None = None, source: str = "cli") -> dict:
+    """Apply one result to the note at `rel` and log the attempt in record-log.csv."""
+    note = v.note(rel)
+    is_proof = kind_of(note) == "proof"
+    if is_proof and stage is None:
+        raise EngineError(f"'{note.name}' is a proof: give --stage 1 to 4, the scaffold stage attempted")
+    if not is_proof and stage is not None:
+        raise EngineError(f"--stage is for proof notes only, and '{note.name}' is not a proof")
+    if confidence is not None and confidence not in range(1, 6):
+        raise EngineError(f"--confidence must be 1 to 5, not {confidence}")
+    if cue is not None and cue not in CUES:
+        raise EngineError(f"--cue must be one of {', '.join(CUES)}, not '{cue}'")
+    course = course_of(rel)
+    if is_proof:
+        before = read_proof_state(v, rel)
+        after = apply_proof_result(before, passed, stage, today)
+        where = write_proof_state(v, rel, after)
+        lvl, rung, last, due, review = (before.proof_level, before.proof_stage, before.proof_last,
+                                        before.proof_review, after.proof_review)
+    else:
+        before = read_state(v, rel)
+        after = apply_result(before, passed, today, confidence)
+        where = write_state(v, rel, after)
+        lvl, rung, last, due, review = (before.mastery, before.review_interval, before.last_quizzed,
+                                        before.review, after.review)
+    append_log(v, {"date": today.isoformat(), "course": course or "", "note": note.name,
+                   "kind": "proof" if is_proof else "node", "result": "pass" if passed else "fail",
+                   "confidence": confidence, "stage": stage, "level_before": lvl, "rung_before": rung,
+                   "gap_days": (today - last).days if last else None,
+                   "was_due": int(bool(due and due <= today)), "review_after": review.isoformat(),
+                   "exam_capped": 0, "source": source, "cue": cue})
+    out = {"note": rel, "result": "pass" if passed else "fail"}
+    if is_proof:
+        out["stage"] = stage
+    out.update({"before": before.to_json(), "after": after.to_json(), "written_to": where})
+    if confidence is not None:
+        out["confidence"] = confidence
+    if cue:
+        out["cue"] = cue
+    return out

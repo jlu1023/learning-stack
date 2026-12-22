@@ -79,6 +79,18 @@ def in_any_course(rel: str) -> bool:
     return False
 
 
+def course_of(rel: str) -> str | None:
+    """The course a note belongs to: <CODE> for Courses/<CODE>/..., the code of a
+    registered course root, else None (Courses/_learning/ and the like)."""
+    if rel.startswith("Courses/"):
+        part = rel.split("/")[1] if rel.count("/") >= 2 else ""
+        return None if not part or part.startswith("_") else canonical_code(part)
+    for code, spec in EXTRA_COURSES.items():
+        if rel.startswith(spec.root):
+            return code
+    return None
+
+
 def module_number(folder: str) -> int:
     m = re.match(r"^(\d+)\s", folder)
     return int(m.group(1)) if m else 10**6
