@@ -39,7 +39,10 @@ PERMISSION_MODES = ("auto", "acceptEdits", "manual", "default", "dontAsk", "plan
 DEFAULT_PERMISSION_MODE = "auto"
 IDLE_SECONDS = 20 * 60
 OVERVIEW_SECONDS = 600
-MAX_UPLOAD = 20 * 1024 * 1024
+MAX_UPLOAD = 20 * 1024 * 1024   # each attachment
+# Attachments: photos by their content type, other files by their name's ending.
+UPLOAD_IMAGES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}
+UPLOAD_FILES = frozenset(".pdf .docx .pptx .xlsx .csv .txt .md .tex .json .py .r .ipynb".split())
 MAX_JSON = 1024 * 1024
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -746,22 +749,40 @@ class Desk:
         tmp.write_text(json.dumps(body, indent=1), encoding="utf-8")
         os.replace(tmp, self.settings_file)
 
-    UPLOAD_EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}
+    UPLOAD_EXT = UPLOAD_IMAGES
 
-    def save_upload(self, ext: str, body: bytes) -> Path:
-        for old in self.uploads.iterdir():  # working photos are throwaway: keep a week
+    @staticmethod
+    def upload_kind(content_type: str, filename: str) -> tuple[str, str]:
+        """(extension, label) for an attachment, or HttpError 415.
+
+        A photo goes by its content type. Any other file goes by its name's
+        ending, since browsers give many of these no content type or a wrong
+        one; its name (sanitised) is kept, as it says what the file is.
+        """
+        ext = UPLOAD_IMAGES.get(content_type.split(";")[0].strip().lower())
+        if ext:
+            return ext, ""
+        name = Path(unquote(filename).replace("\\", "/").replace("\x00", "")).name
+        ext = Path(name).suffix.lower()
+        if ext not in UPLOAD_FILES:
+            raise HttpError(415, "images, PDF, Word, PowerPoint, Excel and text files only")
+        label = re.sub(r"[^\w.() -]+", "_", Path(name).stem)[:60].strip(" .") or "file"
+        return ext, "-" + label
+
+    def save_upload(self, ext: str, body: bytes, label: str = "") -> Path:
+        for old in self.uploads.iterdir():  # attachments are throwaway: keep a week
             try:
                 if time.time() - old.stat().st_mtime > 7 * 86400:
                     old.unlink()
             except OSError:
                 pass
         stamp = f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() // 1000 % 1000000:06d}"
-        path = self.uploads / f"working-{stamp}{ext}"
+        path = self.uploads / f"{'file' if label else 'working'}-{stamp}{label}{ext}"
         path.write_bytes(body)
         return path
 
     def chat_text(self, body) -> str:
-        """The message for the tutor, with any attached photos named as files."""
+        """The message for the tutor, with any attached photos and files named by path."""
         if not isinstance(body, dict):
             raise HttpError(400, "the message must be an object")
         text = str(body.get("text", "")).strip()
@@ -769,16 +790,17 @@ class Desk:
             raise HttpError(400, "empty message")
         images = body.get("images") or []
         if not isinstance(images, list):
-            raise HttpError(400, "unknown image")
+            raise HttpError(400, "unknown attachment")
         uploads = self.uploads.resolve()
         for path in images:
             try:
                 p = Path(str(path)).resolve()
             except (OSError, ValueError):
-                raise HttpError(400, "unknown image") from None
+                raise HttpError(400, "unknown attachment") from None
             if uploads not in p.parents or not p.is_file():
-                raise HttpError(400, "unknown image")
-            text += f"\n\n[Photo of my working, read this image file: {p}]"
+                raise HttpError(400, "unknown attachment")
+            text += (f"\n\n[File I attached, read it: {p}]" if p.suffix.lower() in UPLOAD_FILES
+                     else f"\n\n[Photo of my working, read this image file: {p}]")
         return text
 
     def close(self) -> None:
@@ -842,7 +864,7 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(400, "bad Content-Length")
         if length > limit:
             self.body_read = False
-            raise HttpError(413, "image over 20 MB" if limit == MAX_UPLOAD else "request too large")
+            raise HttpError(413, "over 20 MB" if limit == MAX_UPLOAD else "request too large")
         return self.rfile.read(length)
 
     def linger(self) -> None:
@@ -957,10 +979,8 @@ class Handler(BaseHTTPRequestHandler):
         elif route == ("GET", "usage") and len(parts) == 1:
             self.send_json({"rate": desk.tutor.rate, "totals": desk.tutor.totals})
         elif route == ("POST", "upload") and len(parts) == 1:
-            ext = desk.UPLOAD_EXT.get(self.headers.get("Content-Type", "").split(";")[0].strip().lower())
-            if ext is None:
-                raise HttpError(415, "PNG, JPEG, WebP or GIF only")
-            self.send_json({"path": str(desk.save_upload(ext, self.read_body(MAX_UPLOAD)))})
+            ext, label = desk.upload_kind(self.headers.get("Content-Type", ""), self.headers.get("X-Filename", ""))
+            self.send_json({"path": str(desk.save_upload(ext, self.read_body(MAX_UPLOAD), label))})
         elif route == ("POST", "window-icon") and len(parts) == 1:
             # Called by the page after it loads: swap the scaled-up favicon for the real icon,
             # and keep it there (the browser puts its own back from time to time).

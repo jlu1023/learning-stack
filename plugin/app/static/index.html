@@ -37,8 +37,9 @@
         <div class="composer-row">
           <span class="prompt">❯</span>
           <textarea id="input" rows="1" spellcheck="true"></textarea>
+          <button id="clip" type="button" title="Attach photos or files (or paste, or drop them in): images, PDF, Word, PowerPoint, Excel, text" aria-label="Attach photos or files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.6a4 4 0 0 1 5.7 5.7l-8.6 8.5a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
         </div>
-        <input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden multiple>
+        <input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.docx,.pptx,.xlsx,.csv,.txt,.md,.tex,.json,.py,.r,.ipynb" hidden multiple>
         <div class="statusline">
           <div id="turn-meta"></div>
           <div id="status">
@@ -78,7 +79,7 @@
       <h4>Working</h4>
       <p>Type at the <b>❯</b> prompt and press Enter (Shift+Enter for a new line). The plugin's commands work as in the terminal, with your own course code in place of <code>COURSE101</code>:</p>
       <p><code>/learn:teach COURSE101 next</code> teach the next idea<br><code>/learn:teach COURSE101 resume</code> pick up an open session<br><code>/learn:quiz COURSE101</code> review what is due<br><code>/learn:quiz mixed</code> all courses mixed<br><code>/learn:teach COURSE101 proofs</code> proof track<br><code>/learn:teach COURSE101 test</code> unit test<br><code>/learn:primer COURSE101 next</code> overview of the next unit<br><code>/learn:primer week</code> the week ahead<br><code>/learn:roadmap COURSE101</code> redraw the roadmap<br><code>/clear</code> forget this tab's conversation<br><code>/model opus</code> <code>/effort high</code> change model or effort (or use the menus under the prompt)<br><code>/usage</code> show your limits</p>
-      <p>Paste or drop a photo of handwritten working to have it read. You can keep typing while it answers: messages queue and are sent in turn. Press Esc to stop a reply (queued messages come back to the prompt). While it works, the line under the prompt shows what it is doing and for how long; each reply notes how long it thought.</p>
+      <p>The paperclip attaches photos of handwritten working or files (PDF, Word, PowerPoint, Excel, text; 20 MB each); pasting or dropping them in works too. They are kept on this computer for a week. A file it cannot take is named in the line under the prompt. You can keep typing while it answers: messages queue and are sent in turn. Press Esc to stop a reply (queued messages come back to the prompt). While it works, the line under the prompt shows what it is doing and for how long; each reply notes how long it thought.</p>
       <p>The tutor cannot show Claude Code's question boxes here, so it asks every question as plain text and waits for your typed reply.</p>
       <h4>Permissions</h4>
       <p>The tutor runs Claude Code in your study folder in permission mode <code id="about-mode"></code>. In <code>auto</code>, the default, Claude Code decides for itself which actions are safe and carries them out <b>without stopping to ask you</b>: it reads and edits files and runs commands in that folder, because this window cannot show its permission prompts. To change it, start Study Desk with <code>--permission-mode acceptEdits</code> (or <code>manual</code>, <code>dontAsk</code> or <code>plan</code>), or set <code>"permission_mode"</code> in <code>config.json</code> in the data folder named below. In those stricter modes anything Claude Code would normally ask about is refused rather than asked, so first allow the engine command in the folder's Claude Code settings (SETUP.md, Permission prompts) or the tutor cannot record your results.</p>
@@ -94,7 +95,7 @@
       <p>Ctrl+0 Home · Ctrl+1 to 9 tabs · Alt+← and Alt+→ previous and next note tab · Alt+W close note tab · Ctrl+B sidebar · Ctrl+. side panel · F11 fullscreen (Esc leaves it) · Esc stop or close</p>
       <h4>Under the bonnet</h4>
       <p>Folder in use: <code id="about-folder"></code>. Notes are read from disk each time, never from a copy.</p>
-      <p>The app only reads your notes. Progress is written by the tutor through the plugin's engine, as in the terminal. Everything runs on this computer at 127.0.0.1:<span id="about-port"></span>, and other web pages cannot reach it. Your style settings, photos of working and the server log are kept in <code id="about-data"></code>. If it says the server is not running, start it again (<code>/learn:app</code> in Claude Code, or the desktop shortcut) and reload this page.</p>
+      <p>The app only reads your notes. Progress is written by the tutor through the plugin's engine, as in the terminal. Everything runs on this computer at 127.0.0.1:<span id="about-port"></span>, and other web pages cannot reach it. Your style settings, attachments and the server log are kept in <code id="about-data"></code>. If it says the server is not running, start it again (<code>/learn:app</code> in Claude Code, or the desktop shortcut) and reload this page.</p>
     </div>
   </div>
 </div>

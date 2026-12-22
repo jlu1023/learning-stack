@@ -268,22 +268,35 @@ const hintFor = tab => tab ? (tab.course ? `/learn:teach ${tab.course} next · /
 function autosize() { const t = $('#input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, parseFloat(getComputedStyle(t).maxHeight) || innerHeight * 0.25) + 'px'; }
 
 // ------------------------------------------------------------ attachments
+// Photos go by their content type, any other file by its name's ending (the server checks both).
+// A file it cannot take is named in the status line, never silently dropped.
 async function attach(files) {
-  const c = chat(state.current);
+  const id = state.current, c = chat(id);
+  if (id === 'home') return;
   for (const file of files) {
-    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) continue;
-    const res = await api('/api/upload', { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
-    if (!res.ok) { c.meta = 'Could not attach that image.'; renderBusy(); continue; }
-    c.attachments.push({ path: (await res.json()).path, url: URL.createObjectURL(file) });
+    const image = /^image\/(png|jpeg|webp|gif)$/.test(file.type);
+    const res = await api('/api/upload', { method: 'POST', headers: { 'Content-Type': image ? file.type : 'application/octet-stream', 'X-Filename': encodeURIComponent(file.name) }, body: file }).catch(() => null);
+    if (!res?.ok) {
+      const why = (await res?.json().catch(() => null))?.detail;
+      c.meta = `Could not attach ${file.name || 'that file'}${why ? `: ${why}` : res ? '' : ': the server is not running'}.`;
+      if (state.current === id) renderBusy();
+      continue;
+    }
+    c.attachments.push({ path: (await res.json()).path, name: file.name || 'pasted image', url: image ? URL.createObjectURL(file) : null });
   }
-  renderAttachments();
+  if (state.current === id) { renderAttachments(); $('#input').focus(); }
+}
+// A photo shows as itself, any other file as its name.
+function attachmentEl(a) {
+  if (a.url) { const img = el('img'); img.src = a.url; img.alt = a.name; return img; }
+  const f = el('span', 'file', '<span></span>'); f.firstChild.textContent = f.title = a.name; return f;
 }
 function renderAttachments() {
   const c = chat(state.current), box = $('#attachments');
   box.innerHTML = '';
   c.attachments.forEach((a, i) => {
-    const d = el('div', 'att', `<img src="${a.url}" alt="attached working">`);
-    const x = el('button', '', '✕'); x.onclick = () => { c.attachments.splice(i, 1); renderAttachments(); };
+    const d = el('div', 'att'); d.append(attachmentEl(a));
+    const x = el('button', '', '✕'); x.title = `Remove ${a.name}`; x.onclick = () => { c.attachments.splice(i, 1); renderAttachments(); };
     d.append(x); box.append(d);
   });
 }
@@ -337,15 +350,15 @@ async function send(text, queued) {
     $('#input').value = ''; autosize(); renderAttachments(); renderBusy();
     return;
   }
-  if (!text) text = 'Here is my working.';
-  const images = queued ? queued.images : c.attachments.splice(0);
+  const images = queued ? queued.images : c.attachments.splice(0);   // photos and files
+  if (!text) text = images.every(a => a.url) ? 'Here is my working.' : 'Have a look at this.';
   if (text === $('#input').value.trim()) { $('#input').value = ''; autosize(); }
   renderAttachments();
   c.log.querySelector('.empty')?.remove();
 
   const user = el('div', 'msg user');
   const bubble = el('div', 'bubble'); bubble.textContent = text;
-  for (const a of images) { const img = el('img'); img.src = a.url; bubble.append(img); }
+  for (const a of images) bubble.append(attachmentEl(a));
   user.append(bubble); c.log.append(user);
 
   const msg = el('div', 'msg assistant');
@@ -614,6 +627,7 @@ $('#input').addEventListener('keydown', e => {
   }
 });
 $('#input').addEventListener('paste', e => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); attach(f); } });
+$('#clip').onclick = () => $('#file').click();
 $('#file').onchange = e => { attach([...e.target.files]); e.target.value = ''; };
 addEventListener('dragover', e => { if (state.current !== 'home') { e.preventDefault(); document.body.classList.add('dragging'); } });
 addEventListener('dragleave', () => document.body.classList.remove('dragging'));

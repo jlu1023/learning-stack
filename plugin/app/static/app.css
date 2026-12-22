@@ -111,10 +111,20 @@ body.no-rail #rail { display: none; }
 .prompt { top: 10px; }
 #composer.busy .prompt { animation: pulse .7s infinite alternate; }
 #input { display: block; width: 100%; resize: none; max-height: min(12em, 25vh); overflow-y: auto; border: 0; outline: 0; padding: 0; background: none; color: var(--text); font-family: var(--font); font-size: var(--size); line-height: 1.5; }
+.composer-row { display: flex; align-items: flex-start; gap: var(--s2); }
+#mic, #clip { flex: none; align-self: center; display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); font-family: var(--mono); font-size: 11.5px; line-height: 1; padding: 4px; border-radius: 4px; cursor: pointer; }
+#mic svg, #clip svg { display: block; width: 17px; height: 17px; }
+#mic:hover, #clip:hover { color: var(--text); background: var(--tint); }
+#mic:focus-visible, #clip:focus-visible { outline: 1px solid var(--text); outline-offset: 1px; }
+#mic.rec { color: var(--learning); animation: pulse .7s infinite alternate; }
+#mic.wait { color: var(--muted); cursor: progress; }
 body.dragging .composer-row { border-color: var(--accent); border-style: dashed; }
 #attachments { display: flex; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s2); }
 #attachments:empty { display: none; }
 .att { position: relative; } .att img { height: 56px; border-radius: 3px; border: 1px solid var(--border); display: block; }
+.file { display: inline-flex; align-items: center; max-width: 22em; padding: 5px 10px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface); color: var(--text); font-family: var(--mono); font-size: 11.5px; }
+.file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bubble .file { margin: 6px 6px 0 0; vertical-align: top; }
 .att button { position: absolute; top: -6px; right: -6px; padding: 0 5px; font-size: 11px; background: var(--surface); border-radius: 50%; }
 .statusline { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s4); margin-top: 6px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 18px; }
 #turn-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

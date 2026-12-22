@@ -81,13 +81,37 @@ def test_settings_must_be_a_json_object(client):
     assert client.get_json("/api/settings") == {}
 
 
-def test_upload_accepts_images_only(running, client):
-    assert client.post("/api/upload", body=b"x", headers={**HEADER, "Content-Type": "text/html"})[0] == 415
+def test_upload_takes_photos_by_type_and_files_by_their_ending(running, client):
     status, _, body = client.post("/api/upload", body=b"\x89PNG", headers={**HEADER, "Content-Type": "image/png"})
     path = Path(json.loads(body)["path"])
     assert status == 200 and path.parent == running.desk.uploads and path.read_bytes() == b"\x89PNG"
+    assert path.name.startswith("working-") and path.suffix == ".png"
+    octet = {**HEADER, "Content-Type": "application/octet-stream"}
+    for name in ("Sheet%201.PDF", "notes.docx", "deck.pptx", "marks.xlsx", "data.csv", "a.txt", "b.md", "c.tex",
+                 "d.json", "e.py", "f.R", "g.ipynb"):
+        status, _, body = client.post("/api/upload", body=b"x", headers={**octet, "X-Filename": name})
+        assert status == 200, name
+        saved = Path(json.loads(body)["path"])
+        assert saved.parent == running.desk.uploads and saved.name.startswith("file-"), saved
+        assert saved.suffix == Path(name).suffix.lower()
+    assert "-Sheet 1.pdf" in json.loads(client.post("/api/upload", body=b"x", headers={**octet, "X-Filename": "Sheet%201.pdf"})[2])["path"]
+
+
+def test_upload_refuses_other_files_and_cleans_up_names(running, client):
+    octet = {**HEADER, "Content-Type": "application/octet-stream"}
+    for name in ("IMG_0001.heic", "page.html", "run.exe", "noext", ".pdf", ""):
+        status, _, body = client.post("/api/upload", body=b"x", headers={**octet, "X-Filename": name})
+        assert status == 415 and "PDF" in json.loads(body)["detail"], name
+    assert client.post("/api/upload", body=b"x", headers={**HEADER, "Content-Type": "image/heic", "X-Filename": "a.heic"})[0] == 415
+    assert client.post("/api/upload", body=b"x", headers={**HEADER, "Content-Type": "text/html"})[0] == 415
+    status, _, body = client.post("/api/upload", body=b"x", headers={**octet, "X-Filename": "..%2F..%2Fevil%3A%3Cname%3E.pdf"})
+    saved = Path(json.loads(body)["path"])
+    assert status == 200 and saved.parent == running.desk.uploads and "<" not in saved.name and ":" not in saved.name
+    status, _, body = client.post("/api/upload", body=b"x", headers={**octet, "X-Filename": "C%3A%5Cwork%5Csheet.pdf"})
+    assert Path(json.loads(body)["path"]).name.endswith("-sheet.pdf")
     too_big = {**HEADER, "Content-Type": "image/png", "Content-Length": str(desk_server.MAX_UPLOAD + 1)}
-    assert client.post("/api/upload", body=b"x", headers=too_big)[0] == 413
+    status, _, body = client.post("/api/upload", body=b"x", headers=too_big)
+    assert status == 413 and json.loads(body)["detail"] == "over 20 MB"
 
 
 def test_user_data_stays_in_the_data_folder(running, client, vault, tmp_path):

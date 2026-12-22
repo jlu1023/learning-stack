@@ -207,6 +207,15 @@ def test_attached_photos_are_named_to_the_tutor(running, client):
     assert f"read this image file: {path}" in text_of(events)
 
 
+def test_attached_files_are_named_to_the_tutor_as_files(running, client):
+    client.get_json("/api/config")
+    headers = {**HEADER, "Content-Type": "application/octet-stream", "X-Filename": "Problem%20sheet%203.pdf"}
+    path = json.loads(client.post("/api/upload", body=b"%PDF-1.4", headers=headers)[2])["path"]
+    photo = json.loads(client.post("/api/upload", body=b"\x89PNG", headers={**HEADER, "Content-Type": "image/png"})[2])["path"]
+    text = text_of(client.chat("General", "look", images=[path, photo]))
+    assert f"[File I attached, read it: {path}]" in text and f"[Photo of my working, read this image file: {photo}]" in text
+
+
 def test_closing_the_desk_stops_every_tutor_process(running, client):
     client.get_json("/api/config")
     client.chat("XX201", "one")
