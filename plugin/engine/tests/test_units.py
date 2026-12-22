@@ -192,3 +192,18 @@ def test_check_primer_flags_dead_links_dashes_and_exam_sources(vault):
     assert "link [[Nowhere]] resolves to 0 notes" in p
     assert "contains an em dash" in p
     assert "source looks like an exam paper: 2025 exam solutions" in p
+
+
+def test_check_primer_allows_up_to_500_words(vault):
+    from vault_learning.primer_check import check_all
+    _folder_course(vault)
+    write(vault, "Courses/ZZ300/2 Two/2 Two.md",
+          "---\ntype: moc\ncourse: ZZ300\n---\n# Two\n\nOverview: [[ZZ300 Module 2 Overview - Two]]\n")
+
+    def words(n):
+        write(vault, "Courses/ZZ300/2 Two/ZZ300 Module 2 Overview - Two.md",
+              GOOD_PRIMER.replace("## Before you start", "word " * n + "\n\n    ## Before you start"))
+        out = check_all(Vault(vault), "ZZ300", validate_diagrams=False)
+        return next(r["problems"] for r in out["results"] if r["primer"].endswith("Two"))
+    assert words(350) == []
+    assert any("(limit 500)" in p for p in words(520))

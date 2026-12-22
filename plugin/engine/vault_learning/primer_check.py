@@ -8,7 +8,7 @@ from .graph import CourseGraph, roadmap_courses
 from .units import CourseUnits
 from .vault import MDLINK_ANY_RE, Vault, link_target
 
-MAX_WORDS = 250
+MAX_WORDS = 500   # a lecture with a lot in it gets a fuller primer
 NAME_RE = re.compile(r"^(?P<code>\S+) (?P<label>Lecture|Week|Module|Chapter) (?P<n>\d+) Overview - .+$")
 MERMAID_RE = re.compile(r"```mermaid\n(.*?)```", re.S)
 WIKILINK_RE = re.compile(r"!?\[\[([^\]]+)\]\]")
