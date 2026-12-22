@@ -27,6 +27,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from . import voice
+
 APP_DIR = Path(__file__).resolve().parent.parent
 STATIC = APP_DIR / "static"
 ENGINE = APP_DIR.parent / "engine" / "vl.py"
@@ -615,7 +617,8 @@ class Desk:
     """One running app: a study folder, a data folder and the tutor."""
 
     def __init__(self, folder, data, port: int = DEFAULT_PORT, permission_mode: str = DEFAULT_PERMISSION_MODE,
-                 model: str = "", engine: Path = ENGINE, python: str | None = None) -> None:
+                 model: str = "", engine: Path = ENGINE, python: str | None = None,
+                 voice_model: str = "small", voice_language: str = "en") -> None:
         self.folder = Path(folder).expanduser().resolve()
         if not self.folder.is_dir():
             raise ValueError(f"not a folder: {self.folder}")
@@ -628,6 +631,8 @@ class Desk:
         self.uploads.mkdir(parents=True, exist_ok=True)
         self.settings_file = self.data / "settings.json"
         self.usage_file = self.data / "usage.json"
+        self.vocab_file = self.data / "vocab.json"      # dictation word lists, edited by hand
+        self.voice = voice.Transcriber(voice_model or "small", voice_language)
         self.port = port
         self.permission_mode = permission_mode
         self.model = model
@@ -915,7 +920,8 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(400, "bad Content-Length")
         if length > limit:
             self.body_read = False
-            raise HttpError(413, "over 20 MB" if limit == MAX_UPLOAD else "request too large")
+            raise HttpError(413, {MAX_UPLOAD: "over 20 MB", voice.MAX_BYTES: "recording over 10 minutes"}.get(
+                limit, "request too large"))
         return self.rfile.read(length)
 
     def linger(self) -> None:
@@ -1013,6 +1019,7 @@ class Handler(BaseHTTPRequestHandler):
                 "library": str(lay["library"]) if lay["library"] else None, "frontend": lay["frontend"],
                 "error": lay["error"], "ready": desk.layout_ready.is_set(), "port": desk.port,
                 "permission_mode": desk.permission_mode, "data": str(desk.data),
+                "voice": voice.available(),
             })
         elif route == ("GET", "overview") and len(parts) == 1:
             self.send_json(desk.overview.get(force=query.get("refresh") not in (None, "", "0")))
@@ -1032,6 +1039,8 @@ class Handler(BaseHTTPRequestHandler):
         elif route == ("POST", "upload") and len(parts) == 1:
             ext, label = desk.upload_kind(self.headers.get("Content-Type", ""), self.headers.get("X-Filename", ""))
             self.send_json({"path": str(desk.save_upload(ext, self.read_body(MAX_UPLOAD), label))})
+        elif route == ("POST", "voice") and len(parts) == 2:
+            self.dictation(parts[1])
         elif route == ("POST", "window-icon") and len(parts) == 1:
             # Called by the page after it loads: swap the scaled-up favicon for the real icon,
             # and keep it there (the browser puts its own back from time to time).
@@ -1057,6 +1066,27 @@ class Handler(BaseHTTPRequestHandler):
                 raise HttpError(404, "not found")
         else:
             raise HttpError(404, "not found")
+
+    def dictation(self, which: str) -> None:
+        """`warm`: start loading the speech model while the user talks. A tab
+        id: transcribe the posted samples with that tab's word list. The audio
+        stays in memory and is never written or logged."""
+        desk = self.desk
+        if which == "warm":
+            desk.voice.warm()
+            self.send_json({"ok": True})
+            return
+        tab = desk.tab(which)["id"]
+        if not voice.available():
+            raise HttpError(503, voice.INSTALL)
+        body = self.read_body(voice.MAX_BYTES)
+        try:
+            text = desk.voice(body, voice.prompt_for(desk.vocab_file, tab))
+        except ValueError as e:
+            raise HttpError(400, str(e)) from None
+        except ImportError:
+            raise HttpError(503, voice.INSTALL) from None
+        self.send_json({"text": text})
 
     def chat(self, tab: str) -> None:
         """Stream the tutor's reply as Server-Sent Events, flushed line by line."""

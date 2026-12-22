@@ -118,6 +118,7 @@ body.no-rail #rail { display: none; }
 #mic:focus-visible, #clip:focus-visible { outline: 1px solid var(--text); outline-offset: 1px; }
 #mic.rec { color: var(--learning); animation: pulse .7s infinite alternate; }
 #mic.wait { color: var(--muted); cursor: progress; }
+#mic[hidden] { display: none; }
 body.dragging .composer-row { border-color: var(--accent); border-style: dashed; }
 #attachments { display: flex; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s2); }
 #attachments:empty { display: none; }

@@ -642,6 +642,66 @@ function localCommand(text, c) {
   return false;
 }
 
+// ------------------------------------------------------------ dictation
+// Only when the server has faster-whisper (`voice` in /api/config). Click (or Ctrl+M) to record, again to stop.
+// The browser turns the recording into 16 kHz mono samples and the local server transcribes them in memory;
+// nothing is saved. Esc while recording throws it away. The words land in the box, never sent by themselves.
+const mic = { on: false, rec: null, stream: null, chunks: [], t0: 0, timer: 0, busy: false, cancelled: false };
+const MIC_ICON = $('#mic').innerHTML;   // the microphone SVG from index.html; text (timer, "…") sits beside it
+function micLabel(text) {
+  const s = Math.floor((Date.now() - mic.t0) / 1000);
+  const t = text ?? (mic.rec ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '');
+  const b = $('#mic');
+  b.innerHTML = MIC_ICON;
+  if (t) b.append(Object.assign(document.createElement('span'), { textContent: t }));
+}
+async function dictate() {
+  if (!mic.on || state.current === 'home' || mic.busy) return;
+  if (mic.rec) { mic.rec.stop(); return; }
+  try {
+    mic.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  } catch { micLabel('no mic'); setTimeout(() => micLabel(), 2500); return; }
+  api('/api/voice/warm', { method: 'POST' }).catch(() => {});   // the model loads while you talk
+  const tab = state.current;
+  mic.chunks = []; mic.cancelled = false; mic.t0 = Date.now();
+  mic.rec = new MediaRecorder(mic.stream);
+  mic.rec.ondataavailable = e => { if (e.data.size) mic.chunks.push(e.data); };
+  mic.rec.onstop = () => finishDictation(tab);
+  mic.rec.start();
+  $('#mic').classList.add('rec');
+  mic.timer = setInterval(() => { micLabel(); if (Date.now() - mic.t0 > 595000) mic.rec?.stop(); }, 250);
+  micLabel();
+}
+function cancelDictation() { if (mic.rec) { mic.cancelled = true; mic.rec.stop(); } }
+async function finishDictation(tab) {
+  clearInterval(mic.timer);
+  mic.stream.getTracks().forEach(t => t.stop());   // the browser's mic light goes off
+  const blob = new Blob(mic.chunks, { type: mic.rec.mimeType });
+  mic.rec = mic.stream = null; mic.chunks = [];
+  if (mic.cancelled || !blob.size) { $('#mic').classList.remove('rec'); micLabel(); return; }
+  mic.busy = true; $('#mic').classList.replace('rec', 'wait'); micLabel('…');
+  try {
+    const ctx = new AudioContext(), decoded = await ctx.decodeAudioData(await blob.arrayBuffer()); ctx.close();
+    const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration * 16000)), 16000);
+    const src = off.createBufferSource(); src.buffer = decoded; src.connect(off.destination); src.start();
+    const pcm = (await off.startRendering()).getChannelData(0);
+    const res = await api(`/api/voice/${encodeURIComponent(tab)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `error ${res.status}`);
+    const { text } = await res.json();
+    if (text) insertDictation(tab, text);
+    else { chat(tab).meta = 'Dictation: heard nothing.'; if (state.current === tab) renderBusy(); setTimeout(() => { chat(tab).meta = ''; if (state.current === tab) renderBusy(); }, 3000); }
+  } catch (e) {
+    const c = chat(tab); c.meta = `Dictation failed: ${e.message}`; if (state.current === tab) renderBusy();
+  } finally { mic.busy = false; $('#mic').classList.remove('rec', 'wait'); micLabel(); }
+}
+function insertDictation(tab, text) {
+  if (state.current !== tab) { const c = chat(tab); c.draft = [c.draft.trimEnd(), text].filter(Boolean).join(' '); return; }
+  const box = $('#input'), v = box.value, pre = v.slice(0, box.selectionStart), post = v.slice(box.selectionEnd);
+  const ins = (pre && !/\s$/.test(pre) ? ' ' : '') + text + (post && !/^\s/.test(post) ? ' ' : '');
+  box.value = pre + ins + post; box.focus();
+  const at = (pre + ins).length; box.setSelectionRange(at, at); autosize();
+}
+
 // ------------------------------------------------------------ wiring
 $('#input').addEventListener('input', autosize);
 $('#input').addEventListener('keydown', e => {
@@ -656,6 +716,7 @@ $('#input').addEventListener('keydown', e => {
 });
 $('#input').addEventListener('paste', e => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); attach(f); } });
 $('#clip').onclick = () => $('#file').click();
+$('#mic').onclick = () => dictate();
 $('#file').onchange = e => { attach([...e.target.files]); e.target.value = ''; };
 addEventListener('dragover', e => { if (state.current !== 'home') { e.preventDefault(); document.body.classList.add('dragging'); } });
 addEventListener('dragleave', () => document.body.classList.remove('dragging'));
@@ -684,6 +745,7 @@ addEventListener('keydown', e => {
   if (e.key === 'F11') { e.preventDefault(); $('#btn-full').click(); return; }  // page fullscreen, so Esc leaves it
   if (e.key === 'Escape') {
     if (!$('#zoom').hidden) $('#zoom').hidden = true;
+    else if (mic.rec) cancelDictation();
     else if (!$('#settings').hidden || !$('#about').hidden) { $('#settings').hidden = true; $('#about').hidden = true; }
     else if (state.current !== 'home' && chat(state.current).busy) stop();
     else $('#side').hidden = true;
@@ -697,6 +759,7 @@ addEventListener('keydown', e => {
     if (e.key === '0') { e.preventDefault(); show('home'); }
     else if (/^[1-9]$/.test(e.key) && state.tabs[+e.key - 1]) { e.preventDefault(); show(state.tabs[+e.key - 1].id); }
     else if (e.key === 'b') { e.preventDefault(); setRail(!settings.railHidden); }
+    else if (e.key.toLowerCase() === 'm' && mic.on && state.current !== 'home') { e.preventDefault(); dictate(); }
     else if (e.key === '.' && state.current !== 'home') { e.preventDefault(); $('#side').hidden = !$('#side').hidden; }
   }
 });
@@ -720,6 +783,9 @@ $('#about').addEventListener('click', e => { if (e.target.id === 'about') $('#ab
   $('#about-port').textContent = cfg.port;
   $('#about-mode').textContent = cfg.permission_mode;
   $('#about-data').textContent = cfg.data;
+  mic.on = !!cfg.voice && !!navigator.mediaDevices && typeof MediaRecorder !== 'undefined';
+  $('#mic').hidden = !mic.on;
+  $('#about-vocab').textContent = cfg.data;
   settings = { ...structuredClone(DEFAULTS), ...saved, colors: { ...saved.colors }, accents: { ...saved.accents } };
   state.usage = usage;
   renderRail(); renderHome(); renderUsage(); buildStatus(); applyTheme();

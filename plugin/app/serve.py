@@ -89,6 +89,8 @@ def resolve_options(args, env=None) -> dict:
     folder = Path(args.folder or env.get("STUDY_DESK_FOLDER") or Path.cwd()).expanduser().resolve()
     return {"folder": folder, "data": data, "port": port, "permission_mode": mode,
             "model": str(args.model or cfg.get("model") or ""),
+            "voice_model": str(cfg.get("voice_model") or "small"),
+            "voice_language": str(cfg.get("voice_language") or "en"),
             "explicit_folder": bool(args.folder or env.get("STUDY_DESK_FOLDER"))}
 
 
@@ -208,7 +210,8 @@ def main(argv=None) -> int:
         return 0
 
     try:
-        desk = Desk(opts["folder"], opts["data"], port, opts["permission_mode"], opts["model"])
+        desk = Desk(opts["folder"], opts["data"], port, opts["permission_mode"], opts["model"],
+                    voice_model=opts["voice_model"], voice_language=opts["voice_language"])
         server = DeskServer(desk)
     except (OSError, ValueError) as e:
         return fail(f"Study Desk could not start on port {port}: {e}", args.dialog)

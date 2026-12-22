@@ -38,6 +38,7 @@
           <span class="prompt">❯</span>
           <textarea id="input" rows="1" spellcheck="true"></textarea>
           <button id="clip" type="button" title="Attach photos or files (or paste, or drop them in): images, PDF, Word, PowerPoint, Excel, text" aria-label="Attach photos or files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.6a4 4 0 0 1 5.7 5.7l-8.6 8.5a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></button>
+          <button id="mic" type="button" hidden title="Dictate (Ctrl+M): click, talk, click again. Transcribed on this computer; the audio is never saved." aria-label="Dictate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
         </div>
         <input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.docx,.pptx,.xlsx,.csv,.txt,.md,.tex,.json,.py,.r,.ipynb" hidden multiple>
         <div class="statusline">
@@ -92,7 +93,9 @@
       <h4>Style</h4>
       <p>Themes, every colour, course colours, font, text and maths size, column width, and the academic paper layout.</p>
       <h4>Keys</h4>
-      <p>Ctrl+0 Home · Ctrl+1 to 9 tabs · Alt+← and Alt+→ previous and next note tab · Alt+W close note tab · Ctrl+B sidebar · Ctrl+. side panel · F11 fullscreen (Esc leaves it) · Esc stop or close</p>
+      <p>Ctrl+0 Home · Ctrl+1 to 9 tabs · Alt+← and Alt+→ previous and next note tab · Alt+W close note tab · Ctrl+B sidebar · Ctrl+. side panel · F11 fullscreen (Esc leaves it) · Ctrl+M dictate, if installed (again to stop) · Esc stop or close</p>
+      <h4>Dictation (optional)</h4>
+      <p>With <code>pip install faster-whisper</code> in the Python that runs Study Desk, a mic button appears beside the paperclip (or press Ctrl+M): it records until you press it again, and the words land in the box for you to check before sending. Speech is turned into text on this computer by a local Whisper model (downloaded once, on first use); the audio is never saved or sent anywhere. Esc while recording throws it away. Each tab can be nudged towards its course's terms with word lists in <code>vocab.json</code> in <code id="about-vocab"></code>, for example <code>{"_all": ["eigenvalue"], "COURSE101": ["supremum"]}</code>.</p>
       <h4>Under the bonnet</h4>
       <p>Folder in use: <code id="about-folder"></code>. Notes are read from disk each time, never from a copy.</p>
       <p>The app only reads your notes. Progress is written by the tutor through the plugin's engine, as in the terminal. Everything runs on this computer at 127.0.0.1:<span id="about-port"></span>, and other web pages cannot reach it. Your style settings, attachments and the server log are kept in <code id="about-data"></code>. If it says the server is not running, start it again (<code>/learn:app</code> in Claude Code, or the desktop shortcut) and reload this page.</p>
