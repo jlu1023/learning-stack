@@ -9,6 +9,7 @@
                                                      apply a lock-in or review result and log it (--stage: proofs only)
   proofs [COURSE|mixed] [--limit N]                  the proof track: due and new proofs (JSON)
   anki push [COURSE|mixed] [--dry-run] | anki pull   optional phone reviews: due items as Anki cards, and answers back
+  grill [COURSE|mixed] [--limit N]                   the concept grill: nodes at learning or above, weakest first (JSON)
   stats [COURSE|mixed] [--since YYYY-MM-DD]          retention by review gap, confidence and cue, from the attempt log (JSON)
   index [--dry-run]                                  regenerate _meta/Vault Index.md (also run by `roadmap all`)
   unit COURSE [all|next|N]                           teaching units (lecture, week, module) and their primers (JSON)
@@ -298,6 +299,15 @@ def unit_json(v: Vault, code: str, which: str) -> dict:
     return cu.detail(int(which))
 
 
+def grill_json(v: Vault, which: str | None, today: dt.date, limit: int = 0) -> dict:
+    from .grill import grill_items
+    mixed = which in (None, "mixed", "all")
+    courses = roadmap_courses(v) if mixed else [_course(v, canonical_code(which))]
+    if not courses:
+        raise EngineError("no courses yet (a course needs Courses/<CODE>/<CODE> Syllabus.md)")
+    return grill_items(v, courses, today, limit, mixed=mixed)
+
+
 def due_items(v: Vault, which: str | None, today: dt.date, limit: int) -> dict:
     mixed = which in (None, "mixed", "all")
     courses = roadmap_courses(v) if mixed else [_course(v, canonical_code(which))]
@@ -384,6 +394,8 @@ def main(argv=None) -> int:
     p.add_argument("--since", default=None, help="YYYY-MM-DD")
     p = sub.add_parser("proofs"); p.add_argument("course", nargs="?", default="mixed")
     p.add_argument("--limit", type=int, default=0)
+    p = sub.add_parser("grill"); p.add_argument("course", nargs="?", default="mixed")
+    p.add_argument("--limit", type=int, default=0)
     p = sub.add_parser("index"); p.add_argument("--dry-run", action="store_true")
     p = sub.add_parser("unit"); p.add_argument("course"); p.add_argument("which", nargs="?", default="all")
     p = sub.add_parser("check-primer"); p.add_argument("course", nargs="?", default="all")
@@ -464,6 +476,8 @@ def _run(args) -> int:
         mixed = args.course in (None, "mixed", "all")
         courses = roadmap_courses(v) if mixed else [_course(v, canonical_code(args.course))]
         out = proofs_due(v, courses, today, args.limit)
+    elif args.cmd == "grill":
+        out = grill_json(v, args.course, today, args.limit)
     elif args.cmd == "show":
         out = show_json(v, args.note)
     elif args.cmd == "record":

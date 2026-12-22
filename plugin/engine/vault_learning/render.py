@@ -370,9 +370,22 @@ class Renderer:
                 tag = "" if st == "unseen" else f" [{st}]"
                 L.append(f"{i}. {nm}{extra}{tag}")
             L.append("")
+        L += self.grill_section()
         L += self.connections_section()
         L += self.gaps_section()
         return "\n".join(L).rstrip() + "\n", diagrams
+
+    def grill_section(self) -> list[str]:
+        """The last stage of the suggested order: a concept-only pass over the whole course."""
+        from .grill import concept_nodes, is_ready
+        nodes = concept_nodes(self.cg)
+        ready = sum(is_ready(self.state(n).mastery) for n in nodes)
+        return ["## Concept grill", "",
+                "The final stage, for the whole course: rapid-fire questions on concepts only (definitions, "
+                "hypotheses, when to use which, true or false with a one-line reason, telling look-alikes apart). "
+                f"No computations and no proofs. Run it with `/learn:quiz {self.cg.code} grill`.", "",
+                f"Ready to grill: {ready} of {len(nodes)} nodes (learning or above; "
+                "proofs and examples are not counted).", ""]
 
     def connections_section(self) -> list[str]:
         cg = self.cg
