@@ -176,6 +176,7 @@ body.paper .prose .callout.thm .callout-title { font-style: normal; }
 .due-item { display: flex; justify-content: space-between; gap: var(--s3); padding: 7px 0; border-bottom: 1px solid var(--border); cursor: pointer; }
 .due-item:hover { color: var(--accent); }
 .due-item span { color: var(--muted); font-size: .84em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.due-item.stale { color: var(--muted); }
 .warn { color: var(--muted); font-size: .86em; font-style: italic; margin-bottom: var(--s3); }
 
 /* ---------------------------------------------------------------- overlays */

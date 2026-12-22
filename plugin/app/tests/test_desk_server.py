@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import APP, HEADER, STUB_ENGINE, finish, make_vault, start, write
+from conftest import APP, HEADER, RECENT_ENGINE, STUB_ENGINE, finish, make_vault, start, write
 from studydesk import server as desk_server
 from studydesk.server import PALETTE, build_tabs, default_data_dir, resolve_static
 
@@ -269,6 +269,56 @@ def test_overview_is_built_from_the_engine(running, client):
     assert [u["name"] for u in xx["units"]] and xx["units"][0]["nodes"] == 2 and xx["units"][0]["started"] is True
     assert data["courses"]["YY202"]["due"] == 0
     assert data["stats"] is None       # the public engine has no `stats` command: the page shows no retention line
+    if running.desk.overview.recent_supported:     # an engine that marks long-overdue items
+        assert data["stale_total"] == 0 and xx["stale"] == 0
+    else:
+        assert data["stale_total"] is None and xx["stale"] is None
+
+
+def test_overview_puts_recent_reviews_first_and_counts_long_overdue_apart(tmp_path):
+    folder = tmp_path / "study"
+    folder.mkdir()
+    r = start(folder, tmp_path / "data", engine=RECENT_ENGINE)
+    try:
+        data = wait_for_overview(r.client)
+        aa, bb = data["courses"]["AA101"], data["courses"]["BB102"]
+        assert data["due_total"] == 1 and data["stale_total"] == 2
+        assert (aa["due"], aa["stale"], aa["redos"]) == (1, 1, 1) and (bb["due"], bb["stale"]) == (0, 1)
+        assert [(d["name"], d["stale"]) for d in aa["due_items"]] == [("Fresh", False), ("Old", True)]
+        assert data["exams"] == [{"course": "AA101", "exam": "2030-01-30", "days_to_go": 20, "revision": True}]
+        assert r.desk.overview.recent_supported is True
+    finally:
+        finish(r)
+
+
+def test_on_request_units_and_nodes_are_left_off_the_dashboard(tmp_path):
+    folder = tmp_path / "study"
+    folder.mkdir()
+    r = start(folder, tmp_path / "data", engine=RECENT_ENGINE)
+    try:
+        aa = wait_for_overview(r.client)["courses"]["AA101"]
+        assert aa["nodes"] == 3 and aa["levels"] == {"learning": 1, "secure": 1, "unseen": 1}
+        assert [u["unit"] for u in aa["units"]] == [1, 3]           # unit 2 is all on request
+        assert aa["units"][1]["nodes"] == 1                          # unit 3 keeps only its ordinary node
+    finally:
+        finish(r)
+
+
+def test_an_engine_without_order_recent_is_most_overdue_first(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_ENGINE_OLD", "1")
+    folder = tmp_path / "study"
+    folder.mkdir()
+    r = start(folder, tmp_path / "data", engine=RECENT_ENGINE)
+    try:
+        data = wait_for_overview(r.client)
+        aa = data["courses"]["AA101"]
+        assert data["errors"] == {} and data["due_total"] == 2 and data["stale_total"] is None
+        assert aa["stale"] is None and [d["name"] for d in aa["due_items"]] == ["Old", "Fresh"]
+        assert data["exams"] == [] and r.desk.overview.recent_supported is False
+        r.desk.overview.build()                      # asked again: straight to the plain `due`
+        assert r.desk.overview.data["due_total"] == 2
+    finally:
+        finish(r)
 
 
 def test_overview_degrades_when_the_engine_lacks_commands(tmp_path):

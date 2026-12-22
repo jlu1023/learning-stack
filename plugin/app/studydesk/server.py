@@ -373,6 +373,44 @@ class Tutor:
 
 
 # ---------------------------------------------------------------- overview
+def course_due(due: dict, code: str, recent: bool) -> dict:
+    """One course's share of `due mixed`.
+
+    With `recent` (an engine that knows `--order recent`) the items keep the
+    engine's order: fresh ones first, most recently quizzed first, then the
+    `stale` (long-overdue) ones, which are counted apart: a quiz keeps about
+    one question in four for them. From an older engine nothing is stale
+    (`stale` is None) and the list is most overdue first.
+    """
+    mine = [d for d in due.get("due") or [] if isinstance(d, dict) and d.get("course") == code]
+    if not recent:
+        mine.sort(key=lambda d: -(d.get("overdue_days") or 0))
+    stale = sum(1 for d in mine if d.get("stale")) if recent else None
+    redos = due.get("redos")
+    return {
+        "due": len(mine) - (stale or 0),
+        "stale": stale,
+        "due_items": [
+            {"name": d.get("name"), "overdue_days": d.get("overdue_days", 0), "stale": bool(d.get("stale")),
+             "mastery": (d.get("state") or {}).get("mastery")}
+            for d in mine[:40]
+        ],
+        "redos": None if redos is None else sum(
+            1 for r in redos if isinstance(r, dict) and str(r.get("course", "")).upper() == code.upper()),
+    }
+
+
+def exams_of(due: dict | None) -> list[dict]:
+    """Upcoming exams as the engine reports them (course, ISO date, days to
+    go, revision mode), or none."""
+    out = []
+    for e in (due or {}).get("exams") or []:
+        if isinstance(e, dict) and e.get("course") and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(e.get("exam", ""))):
+            out.append({"course": str(e["course"]), "exam": str(e["exam"]),
+                        "days_to_go": e.get("days_to_go"), "revision": bool(e.get("revision"))})
+    return out
+
+
 class Overview:
     """Cached dashboard data. Engine calls can take seconds each on a large
     folder, so they run in a small pool and the last good answer is served
@@ -385,9 +423,16 @@ class Overview:
         self.building = False
         self.lock = threading.Lock()
         self.stats_supported: bool | None = None   # unknown until the engine is asked once
+        self.recent_supported: bool | None = None  # `due --order recent`: likewise
 
     def summarise_course(self, code: str) -> dict:
-        """Per-unit progress for one course, from `graph` and `unit all`."""
+        """Per-unit progress for one course, from `graph` and `unit all`.
+
+        Units and nodes the engine marks `on_request` (a module studied only
+        when the learner asks for it) are neither shown nor counted; the tutor
+        still reaches them through `graph` and `unit N` when asked. An engine
+        without the mark shows everything.
+        """
         graph = self.desk.run_engine("graph", code)
         try:
             units = self.desk.run_engine("unit", code, "all").get("units") or []
@@ -396,7 +441,7 @@ class Overview:
         by_unit: dict = {}
         levels: dict = {}
         for node in graph.get("nodes") or []:
-            if node.get("type") in ("proof", "example") or "proof_state" in node:
+            if node.get("type") in ("proof", "example") or "proof_state" in node or node.get("on_request"):
                 continue
             level = (node.get("state") or {}).get("mastery") or "unseen"
             levels[level] = levels.get(level, 0) + 1
@@ -406,7 +451,7 @@ class Overview:
         if units is not None:
             out_units = []
             for u in units:
-                if not isinstance(u, dict):
+                if not isinstance(u, dict) or u.get("on_request"):
                     continue
                 counts = by_unit.get(u.get("unit"), {})
                 out_units.append({
@@ -415,6 +460,22 @@ class Overview:
                     "primer": u.get("primer"), "nodes": sum(counts.values()), "levels": counts,
                 })
         return {"course": code, "levels": levels, "nodes": sum(levels.values()), "units": out_units}
+
+    def due(self) -> dict:
+        """`due mixed`, most recent first with long-overdue (`stale`) items
+        last, from an engine that knows `--order recent`; else the older
+        engine's plain `due mixed`, most overdue first, with nothing stale."""
+        if self.recent_supported is not False:
+            try:
+                out = self.desk.run_engine("due", "mixed", "--order", "recent")
+                self.recent_supported = True
+                return out
+            except EngineError:
+                if self.recent_supported:
+                    raise
+        out = self.desk.run_engine("due", "mixed")
+        self.recent_supported = False
+        return out
 
     def stats(self) -> dict | None:
         """Retention figures, if this engine has a `stats` command. The public
@@ -437,7 +498,7 @@ class Overview:
                 errors["folder"] = layout["error"]
             courses_list = layout["courses"]
             with ThreadPoolExecutor(max_workers=3) as pool:
-                due_f = pool.submit(self.desk.run_engine, "due", "mixed")
+                due_f = pool.submit(self.due)
                 stats_f = pool.submit(self.stats)
                 course_f = {c: pool.submit(self.summarise_course, c) for c in courses_list}
             courses: dict = {}
@@ -452,24 +513,19 @@ class Overview:
             except Exception as exc:     # no `due`: the Due and Redos columns are hidden
                 errors["due"] = str(exc)
             items = (due or {}).get("due") or []
-            redos = (due or {}).get("redos")
+            recent = bool(self.recent_supported)
             for code in courses:
                 if due is None:
-                    courses[code].update(due=None, due_items=[], redos=None)
-                    continue
-                mine = [d for d in items if d.get("course") == code]
-                courses[code]["due"] = len(mine)
-                courses[code]["due_items"] = [
-                    {"name": d.get("name"), "overdue_days": d.get("overdue_days", 0),
-                     "mastery": (d.get("state") or {}).get("mastery")}
-                    for d in sorted(mine, key=lambda d: -(d.get("overdue_days") or 0))[:40]
-                ]
-                courses[code]["redos"] = None if redos is None else sum(
-                    1 for r in redos if str(r.get("course", "")).upper() == code.upper())
+                    courses[code].update(due=None, stale=None, due_items=[], redos=None)
+                else:
+                    courses[code].update(course_due(due, code, recent))
+            stale_total = sum(1 for d in items if d.get("stale")) if recent else None
             self.data = {
                 "date": (due or {}).get("date", ""), "courses": courses, "errors": errors,
                 "course_codes": courses_list,
-                "due_total": None if due is None else due.get("due_total", len(items)),
+                "due_total": None if due is None else len(items) - (stale_total or 0),
+                "stale_total": stale_total,
+                "exams": exams_of(due),
                 "stats": stats_f.result(), "built": time.time(),
             }
             self.built = time.time()

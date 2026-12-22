@@ -155,7 +155,7 @@ function renderHome() {
   const page = el('div', 'home-page');
   const courseTabs = state.tabs.filter(t => t.course);
   const summary = !state.ready ? 'Reading your notes…'
-    : o.due_total != null ? `${o.due_total} review${o.due_total === 1 ? ' is' : 's are'} due across all courses.`
+    : o.due_total != null ? `${o.due_total} review${o.due_total === 1 ? ' is' : 's are'} due across all courses${o.stale_total ? `, and ${o.stale_total} more ${o.stale_total === 1 ? 'is' : 'are'} long overdue` : ''}.`
     : o.loading || !o.built ? 'Reading your notes…' : 'The engine did not report what is due.';
   page.innerHTML = `<h1>Study Desk</h1><div class="sub">${date}</div>
     <p class="abstract"><b>Summary.</b> ${summary}${o.loading && o.due_total != null ? ' Refreshing…' : ''}</p>`;
@@ -166,10 +166,11 @@ function renderHome() {
   }
   if (courseTabs.length) {
     // The Due and Redos columns need the engine's `due`; they are hidden if it gave none.
-    const hasDue = o.due_total != null || !o.built;
-    const cols = 5 + (hasDue ? 2 : 0);
+    // Overdue (long-overdue items, a few in every quiz) needs an engine that marks them.
+    const hasDue = o.due_total != null || !o.built, hasStale = o.stale_total != null;
+    const cols = 5 + (hasDue ? 2 : 0) + (hasStale ? 1 : 0);
     const table = el('table', 'modules');
-    table.innerHTML = `<thead><tr><th>Course</th><th class="wide">Progress</th><th class="num">Started</th>${hasDue ? '<th class="num">Due</th><th class="num">Redos</th>' : ''}<th class="num">Secure</th><th class="num">Mastered</th></tr></thead>`;
+    table.innerHTML = `<thead><tr><th>Course</th><th class="wide">Progress</th><th class="num">Started</th>${hasDue ? '<th class="num">Due</th>' : ''}${hasStale ? '<th class="num" title="Long overdue: about one question in four comes from these">Overdue</th>' : ''}${hasDue ? '<th class="num">Redos</th>' : ''}<th class="num">Secure</th><th class="num">Mastered</th></tr></thead>`;
     const body = el('tbody');
     const num = v => v == null ? '' : v;
     for (const t of courseTabs) {
@@ -177,7 +178,7 @@ function renderHome() {
       const row = el('tr');
       row.dataset.tab = t.id; row.tabIndex = 0;
       row.innerHTML = `<td class="name"><span class="dot"></span>${esc(t.label)}</td>` + (c
-        ? `<td class="wide">${barHtml(c.levels, c.nodes)}</td><td class="num">${startedOf(c)}/${c.nodes}</td>${hasDue ? `<td class="num">${num(c.due)}</td><td class="num">${num(c.redos)}</td>` : ''}<td class="num">${c.levels.secure || 0}</td><td class="num">${c.levels.mastered || 0}</td>`
+        ? `<td class="wide">${barHtml(c.levels, c.nodes)}</td><td class="num">${startedOf(c)}/${c.nodes}</td>${hasDue ? `<td class="num">${num(c.due)}</td>` : ''}${hasStale ? `<td class="num">${num(c.stale)}</td>` : ''}${hasDue ? `<td class="num">${num(c.redos)}</td>` : ''}<td class="num">${c.levels.secure || 0}</td><td class="num">${c.levels.mastered || 0}</td>`
         : `<td colspan="${cols}" class="muted">${o.errors[t.course] ? esc(o.errors[t.course]) : 'Loading…'}</td>`);
       row.onclick = () => show(t.id);
       row.onkeydown = e => { if (e.key === 'Enter') show(t.id); };
@@ -191,8 +192,18 @@ function renderHome() {
     const r = s.reviews && s.reviews.n ? `Spaced reviews passed: ${Math.round(100 * s.reviews.rate)}% (${s.reviews.passed} of ${s.reviews.n}).` : 'No spaced reviews are logged yet, so there is no retention figure.';
     page.append(el('p', 'notice', `${s.attempts} attempts in the log. ${r}`));
   }
+  if (o.exams?.length) page.append(el('p', 'notice', esc(examsText(o.exams))));
   home.replaceChildren(page);
   applyTheme();
+}
+
+// "Exams: COURSE101 Mon 12 Jan (20 days, revision mode)." from the engine's exam dates, if it has any.
+function examsText(exams = []) {
+  if (!exams.length) return '';
+  const day = iso => new Date(iso + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  const togo = n => n == null ? '' : n === 0 ? 'today' : n === 1 ? 'tomorrow' : `${n} days`;
+  const note = e => [togo(e.days_to_go), e.revision ? 'revision mode' : ''].filter(Boolean).join(', ');
+  return 'Exams: ' + exams.map(e => `${e.course} ${day(e.exam)}${note(e) ? ` (${note(e)})` : ''}`).join(', ') + '.';
 }
 
 // The courses may change while the app is open (a new course is ingested): pick up the new tabs.
@@ -528,9 +539,11 @@ function renderSidePanes() {
   }
   if (c.due == null) { due.innerHTML = '<p class="muted">The engine did not report what is due.</p>'; return; }
   if (!c.due_items.length) { due.innerHTML = '<p class="muted">Nothing due in this course.</p>'; return; }
-  due.append(el('div', 'warn', `${c.due} due, most overdue first. Opening a note shows the answer: quiz first.`));
+  due.append(el('div', 'warn', (c.stale == null ? `${c.due} due, most overdue first.`
+    : c.due ? `${c.due} due, most recent first${c.stale ? `, then ${c.stale} long overdue (about one question in four comes from these)` : ''}.`
+    : `Nothing fresh is due; ${c.stale} long overdue (about one question in four comes from these).`) + ' Opening a note shows the answer: quiz first.'));
   for (const d of c.due_items) {
-    const row = el('div', 'due-item', `${esc(d.name)}<span>${d.overdue_days ? d.overdue_days + 'd overdue' : 'today'}</span>`);
+    const row = el('div', 'due-item' + (d.stale ? ' stale' : ''), `${esc(d.name)}<span>${d.stale ? 'long overdue' : d.overdue_days ? d.overdue_days + 'd overdue' : 'today'}</span>`);
     row.onclick = () => openNote(d.name);
     due.append(row);
   }
