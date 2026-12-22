@@ -3,8 +3,10 @@
   roadmap [COURSE|all] [--dry-run] [--no-validate]   generate roadmaps into the vault
   graph COURSE                                       course graph as JSON (for /teach)
   next COURSE                                        next node to teach, never from an on-request module (JSON)
-  due [COURSE|mixed] [--limit N] [--order urgent|recent] [--stale-days N]
+  due [COURSE|mixed] [--limit N] [--order urgent|recent] [--stale-days N] [--stale K]
                                                      due reviews and Error Log redos, each marked stale or not (JSON)
+  relearn add|drop NOTE... | relearn list [COURSE|mixed]
+                                                     notes to relearn: kept out of due and grill until passed
   show NOTE                                          learner state of one note and its newest held_as lines (JSON)
   record NOTE --result pass|fail [--confidence 1-5] [--cue CUE] [--stage 1-4]
                                                      apply a lock-in or review result and log it (--stage: proofs only)
@@ -36,6 +38,7 @@ from pathlib import Path
 
 from .graph import (CourseGraph, canonical_code, course_moc_rel, course_of, course_spec, in_any_course,
                     kind_of, roadmap_courses)
+from . import relearn
 from .history import CUES, append_log, last_cues, last_results, read_log, stats
 from .schedule import exam_cap, exams_ahead, read_exams
 from .index import write_index
@@ -315,7 +318,30 @@ def grill_json(v: Vault, which: str | None, today: dt.date, limit: int = 0) -> d
     courses = roadmap_courses(v) if mixed else [_course(v, canonical_code(which))]
     if not courses:
         raise EngineError("no courses yet (a course needs Courses/<CODE>/<CODE> Syllabus.md)")
-    return grill_items(v, courses, today, limit, mixed=mixed)
+    return grill_items(v, courses, today, limit, mixed=mixed,
+                       skip={r["path"] for r in relearn.read_relearn(v)})
+
+
+def relearn_json(v: Vault, action: str, notes: list[str], today: dt.date) -> dict:
+    if action == "list":
+        if len(notes) > 1:
+            raise EngineError("relearn list takes at most one course")
+        which = notes[0] if notes else "mixed"
+        rows = relearn.read_relearn(v)
+        if which in ("mixed", "all"):
+            return {"relearn": rows}
+        code = _course(v, canonical_code(which))
+        return {"relearn": [r for r in rows if r["course"] == code]}
+    if not notes:
+        raise EngineError(f"relearn {action} needs at least one note")
+    paths = [_find_note(v, n) for n in notes]       # every name is checked before anything is written
+    if action == "drop":
+        return {"dropped": relearn.drop(v, paths)}
+    bad = [v.note(p).name for p in paths if kind_of(v.note(p)) == "proof" or not course_of(p)]
+    if bad:
+        raise EngineError(f"not course nodes (proofs have their own track): {', '.join(bad)}")
+    added = relearn.add(v, [(p, course_of(p)) for p in paths], today)
+    return {"added": added, "already_there": [v.note(p).name for p in paths if v.note(p).name not in added]}
 
 
 STALE_DAYS = 14
@@ -331,13 +357,32 @@ def is_stale(state: dict, overdue_days: int, today: dt.date, stale_days: int = S
     return (untouched is None or untouched >= stale_days) and overdue_days >= interval
 
 
+def spread_stale(v: Vault, items: list[dict], k: int) -> list[dict]:
+    """Up to k stale items taken evenly across courses, then across each course's units,
+    keeping the given order within a tie."""
+    unit_of = {code: CourseUnits(v, code, CourseGraph(v, code)).unit_of for code in {it["course"] for it in items}}
+    unit = lambda it: (it["course"], unit_of[it["course"]].get(it["path"]))  # noqa: E731
+    rest, out, per_course, per_unit = list(items), [], {}, {}
+    while rest and len(out) < k:
+        i = min(range(len(rest)), key=lambda j: (per_course.get(rest[j]["course"], 0),
+                                                 per_unit.get(unit(rest[j]), 0), j))
+        it = rest.pop(i)
+        per_course[it["course"]] = per_course.get(it["course"], 0) + 1
+        per_unit[unit(it)] = per_unit.get(unit(it), 0) + 1
+        out.append(it)
+    return out
+
+
 def due_items(v: Vault, which: str | None, today: dt.date, limit: int, order: str = "urgent",
-              stale_days: int = STALE_DAYS) -> dict:
+              stale_days: int = STALE_DAYS, stale: int | None = None) -> dict:
     """Due reviews and Error Log redos.
 
     order "urgent" (default): most overdue plus logged errors first.
     order "recent": fresh items first, most recently quizzed first, then the stale
     ones in the same order; redos newest first.
+    stale: when given, `limit` counts fresh items only and up to this many stale ones
+    follow, spread across courses and units, so a batch always keeps places for them.
+    Notes on the relearn list, and their redos, are left out and named in `relearn`.
     """
     if order not in ("urgent", "recent"):
         raise EngineError(f"--order must be urgent or recent, not '{order}'")
@@ -348,6 +393,9 @@ def due_items(v: Vault, which: str | None, today: dt.date, limit: int, order: st
     model = read_learner_model(v)
     log = read_log(v)
     cues, results = last_cues(log), last_results(log)
+    waiting = [r for r in relearn.read_relearn(v) if r["course"] in courses]
+    held = {r["path"] for r in waiting}
+    held_names = {(r["course"].upper(), r["note"]) for r in waiting}
     err_count = {}
     for e in errors:
         err_count[e.get("node", "")] = err_count.get(e.get("node", ""), 0) + 1
@@ -355,7 +403,7 @@ def due_items(v: Vault, which: str | None, today: dt.date, limit: int, order: st
     for code in courses:
         cg = CourseGraph(v, code)
         for n in cg.nodes:
-            if cg.kind.get(n) == "proof":     # proofs are drawn by `proofs`, never by `due`
+            if cg.kind.get(n) == "proof" or n in held:  # proofs are drawn by `proofs`, never by `due`
                 continue
             s = read_state(v, n, progress)
             if s.mastery == "unseen" and not s.last_quizzed:
@@ -388,7 +436,7 @@ def due_items(v: Vault, which: str | None, today: dt.date, limit: int, order: st
         items = kept
     redos, problems = [], []
     for e in errors:
-        if not e.get("redo") or e.get("redone"):
+        if not e.get("redo") or e.get("redone") or (e.get("course", "").upper(), e.get("node")) in held_names:
             continue
         try:
             when = dt.date.fromisoformat(e["redo"][:10])
@@ -407,9 +455,15 @@ def due_items(v: Vault, which: str | None, today: dt.date, limit: int, order: st
     for it in items:
         if it["stale"]:
             stale_by_course[it["course"]] = stale_by_course.get(it["course"], 0) + 1
-    out = {"date": today.isoformat(), "due": items[:limit] if limit else items,
+    if stale is None:
+        shown = items[:limit] if limit else items
+    else:
+        fresh = [it for it in items if not it["stale"]]
+        shown = (fresh[:limit] if limit else fresh) + spread_stale(v, [it for it in items if it["stale"]], stale)
+    out = {"date": today.isoformat(), "due": shown,
            "due_total": len(items), "stale_total": sum(stale_by_course.values()),
            "stale_by_course": stale_by_course, "capped": capped, "redos": redos,
+           "relearn": [r["note"] for r in waiting],
            "exams": [e for e in exams_ahead(v, today) if mixed or e["course"] in courses]}
     if problems:
         out["error_log_problems"] = problems
@@ -435,6 +489,10 @@ def main(argv=None) -> int:
                    help="urgent: most overdue first; recent: fresh items, most recently quizzed first, stale ones last")
     p.add_argument("--stale-days", type=int, default=STALE_DAYS,
                    help="days untouched before an item at least one interval late counts as stale")
+    p.add_argument("--stale", type=int, default=None, metavar="K",
+                   help="--limit counts fresh items only, then up to K stale ones spread across courses and units")
+    p = sub.add_parser("relearn"); p.add_argument("action", choices=["add", "drop", "list"])
+    p.add_argument("notes", nargs="*", help="add, drop: note names; list: a course, or mixed (the default)")
     p = sub.add_parser("show"); p.add_argument("note")
     p = sub.add_parser("record"); p.add_argument("note")
     p.add_argument("--result", choices=["pass", "fail"], required=True)
@@ -527,7 +585,9 @@ def _run(args) -> int:
     elif args.cmd == "unit":
         out = unit_json(v, canonical_code(args.course), args.which)
     elif args.cmd == "due":
-        out = due_items(v, args.course, today, args.limit, args.order, args.stale_days)
+        out = due_items(v, args.course, today, args.limit, args.order, args.stale_days, args.stale)
+    elif args.cmd == "relearn":
+        out = relearn_json(v, args.action, args.notes, today)
     elif args.cmd == "proofs":
         mixed = args.course in (None, "mixed", "all")
         courses = roadmap_courses(v) if mixed else [_course(v, canonical_code(args.course))]
@@ -669,6 +729,8 @@ def record_result(v: Vault, rel: str, passed: bool, today: dt.date, stage: int |
         out["confidence"] = confidence
     if cue:
         out["cue"] = cue
+    if passed and not is_proof and relearn.drop(v, [rel]):
+        out["relearnt"] = True      # off the relearn list, back into the ordinary reviews
     if capped:
         out["exam_capped"] = f"review moved before the {course} exam ({exam.isoformat()})"
     return out
