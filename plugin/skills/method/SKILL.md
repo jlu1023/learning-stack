@@ -43,7 +43,7 @@ On Windows use `py -3`; if a form fails, try `python3`, `python`, `py -3` and ke
 - `proofs [<COURSE>|mixed] [--limit N]`: due proofs (most overdue first), then new ones whose theorem is at least `learning` (tested units first), with `proof_stage`, `unit` and `unit_tested`.
 - `grill <COURSE>|mixed [--limit N]`: the Concept grill's nodes (at `learning` or above), weakest first and interleaved across modules, whatever their due date.
 - `stats [<COURSE>|mixed] [--since YYYY-MM-DD]`: from `record-log.csv`, the pass rate of scheduled reviews by gap, by course, by confidence and by cue class, and proofs by stage. Read-only.
-- `anki push|pull`: optional phone reviews through Anki (README); only when the learner has set it up.
+- `anki push [<COURSE>|mixed] | anki pull`: optional phone reviews through Anki (SETUP.md, Optional extras); only when the learner has set it up.
 - `roadmap <COURSE|all>`: regenerate the roadmap and its mastery colours.
 - `unit <COURSE> all|next|<N>`: teaching units (lectures, weeks or modules) with primer and `started`; `<N>` adds `node_list` with levels, neighbouring units and cross-course links.
 - `check-primer [<COURSE>|all]`: lint primers (exit 1 on failure).

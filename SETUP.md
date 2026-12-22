@@ -68,8 +68,9 @@ The Templates core plugin is already pointed at `Templates/`.
 1. Fill in `Courses/_learning/Learner Profile.md`, and edit `Courses/_learning/Teaching Style.md` or keep its defaults.
 2. Put the course's slides or notes in `Sources/courses/<CODE>/` (this folder is never committed).
 3. Run `/learn:ingest Sources/courses/<CODE>/<file>`. It plans the notes, asks you to confirm, writes them with their `depends_on` links, creates the course page if needed, and regenerates the roadmap.
-4. Optionally fill in `Courses/_learning/Timetable.md` (for the week-ahead overview) and a `<CODE> Exam Profile` from its template.
-5. Earlier courses whose notes later ones build on go under `reference_courses` in `vault-learning.yaml`.
+4. Optionally fill in `Courses/_learning/Timetable.md` (the weeks for the week-ahead overview, and each course's exam date: reviews that would fall in the last two days before an exam, or after it, are moved into the week before) and a `<CODE> Exam Profile` from its template.
+5. A module you already know, or will only study if you need it, can be marked `on_request: true` in its module page's frontmatter: `/learn:teach` then never picks it by itself, but teaches it when you name it.
+6. Earlier courses whose notes later ones build on go under `reference_courses` in `vault-learning.yaml`.
 
 When you are ready, delete `Courses/COURSE101/` and `Courses/PRE100/`.
 
@@ -157,12 +158,13 @@ The patterns end in `*vl.py*` rather than a full path so they also match Windows
 
 ## Optional extras
 
-Neither is needed; `/learn:setup` (or the engine's `doctor` command) says which you have.
+None is needed; `/learn:setup` (or the engine's `doctor` command) says which of the first two you have.
 
 | Extra | Adds | Install |
 |---|---|---|
 | [mermaid-cli](https://github.com/mermaid-js/mermaid-cli) | Checks every diagram renders before writing it; in plain mode also saves roadmaps as SVG images | `npm install -g @mermaid-js/mermaid-cli` (needs Node.js; uses an installed Chrome or Edge, or set `CHROME_PATH`) |
 | PyYAML | Reads every kind of YAML frontmatter; without it a few rare forms (lists of mappings, anchors) are reported as unreadable | `python3 -m pip install PyYAML` |
+| [Anki](https://apps.ankiweb.net) with the [AnkiConnect](https://ankiweb.net/shared/info/2055492159) add-on | Reviews on your phone: `anki push` puts the day's due reviews in a `Learn Recall` deck and syncs; after you answer them in AnkiMobile or AnkiDroid, `anki pull` records each first answer (Again a fail, Hard a low-confidence pass, Good a pass, Easy a high-confidence pass) and deletes the card. The engine stays the only scheduler. Anki must be open on the computer | Install Anki, then add-on code `2055492159` |
 
 For lecture transcripts, see [optional/granola/README.md](optional/granola/README.md), and read its PRIVACY.md first.
 
@@ -173,11 +175,19 @@ The skills call the engine for you, but it is an ordinary command-line tool. Fro
 ```bash
 python3 <plugin>/engine/vl.py doctor
 python3 <plugin>/engine/vl.py due mixed
-python3 <plugin>/engine/vl.py --date 2026-02-01 record "Probability Measure" --result pass
+python3 <plugin>/engine/vl.py due mixed --order recent --limit 6 --stale 2
+python3 <plugin>/engine/vl.py --date 2026-02-01 record "Probability Measure" --result pass --confidence 3 --cue notation
 python3 <plugin>/engine/vl.py proofs mixed
 python3 <plugin>/engine/vl.py record "Proof - Inclusion-Exclusion" --result pass --stage 1
+python3 <plugin>/engine/vl.py relearn add "Probability Measure"
+python3 <plugin>/engine/vl.py grill COURSE101
+python3 <plugin>/engine/vl.py stats
 ```
 
-`record` on a proof note needs `--stage` (the scaffold stage attempted, 1 to 4) and writes the proof's own track; `due` lists reviews, `proofs` lists the proof track.
+- `record` applies a result. `--confidence` takes the three bands as 2 (low: a pass keeps its place on the ladder), 3 (mid) and 5 (high: a pass climbs two rungs); `--cue` notes how the question was dressed. Every attempt is logged in `Courses/_learning/record-log.csv`. On a proof note it needs `--stage` (the scaffold stage attempted, 1 to 4) and writes the proof's own track.
+- `due` lists reviews and Error Log redos. Each review says whether it is `stale` (untouched for two weeks and at least one full interval late) and its `last_result`; `--order recent` puts the most recently studied first, and `--stale K` keeps up to K places for stale ones after `--limit` fresh ones. Upcoming exams from the Timetable are listed too.
+- `relearn add|drop|list` keeps the notes you have said you need to relearn (`Courses/_learning/relearn.csv`): `due` and `grill` leave them out until a recorded pass takes them off.
+- `grill` lists a course's concept notes at `learning` or above, weakest first, for the concept grill; `proofs` lists the proof track; `stats` reads the attempt log (pass rate by review gap, by confidence, by cue).
+- `anki push|pull` is the optional phone review above.
 
-Every command prints JSON; `--help` lists them. To run the tests (the engine's and Study Desk's), from `plugin/engine/` in a clone of this repository: `python3 -m pip install -r requirements-dev.txt`, then `python3 -m pytest`.
+Every command prints JSON; `--help` lists them. The engine keeps a cache of the notes it has parsed in a per-user cache folder (`%LOCALAPPDATA%\learn-plugin\cache` on Windows, `~/Library/Caches/learn-plugin` on macOS, `~/.cache/learn-plugin` elsewhere), never in your notes; delete it any time, move it with `VAULT_LEARNING_CACHE=<folder>` or turn it off with `VAULT_LEARNING_CACHE=off`. To run the tests (the engine's and Study Desk's), from `plugin/engine/` in a clone of this repository: `python3 -m pip install -r requirements-dev.txt`, then `python3 -m pytest`.
