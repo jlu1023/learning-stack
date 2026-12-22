@@ -3,7 +3,8 @@
   roadmap [COURSE|all] [--dry-run] [--no-validate]   generate roadmaps into the vault
   graph COURSE                                       course graph as JSON (for /teach)
   next COURSE                                        next node to teach, never from an on-request module (JSON)
-  due [COURSE|mixed] [--limit N]                     due reviews (with each one's newest held_as) and Error Log redos (JSON)
+  due [COURSE|mixed] [--limit N] [--order urgent|recent] [--stale-days N]
+                                                     due reviews and Error Log redos, each marked stale or not (JSON)
   show NOTE                                          learner state of one note and its newest held_as lines (JSON)
   record NOTE --result pass|fail [--confidence 1-5] [--cue CUE] [--stage 1-4]
                                                      apply a lock-in or review result and log it (--stage: proofs only)
@@ -35,7 +36,7 @@ from pathlib import Path
 
 from .graph import (CourseGraph, canonical_code, course_moc_rel, course_of, course_spec, in_any_course,
                     kind_of, roadmap_courses)
-from .history import CUES, append_log, last_cues, read_log, stats
+from .history import CUES, append_log, last_cues, last_results, read_log, stats
 from .schedule import exam_cap, exams_ahead, read_exams
 from .index import write_index
 from .primer_check import check_all
@@ -238,6 +239,7 @@ def _find_note(v: Vault, name: str) -> str:
 def graph_json(v: Vault, code: str) -> dict:
     cg = CourseGraph(v, _course(v, code))
     progress, pprogress = read_progress(v), read_proof_progress(v)
+    results = last_results(read_log(v))
     order = cg.suggested_order()
     pos = {n: i for i, n in enumerate(order)}
     units = CourseUnits(v, code, cg)
@@ -255,6 +257,7 @@ def graph_json(v: Vault, code: str) -> dict:
             "examples": sorted(cg.name(e) for e, a in cg.example_anchor.items() if n in a),
             "human_authored": note.human_authored,
             "state": read_state(v, n, progress).to_json(),
+            "last_result": results.get(note.name),
         })
         if cg.kind.get(n) == "proof":       # a proof with no theorem note: on the proof track
             nodes[-1]["proof_state"] = read_proof_state(v, n, pprogress).to_json()
@@ -315,12 +318,36 @@ def grill_json(v: Vault, which: str | None, today: dt.date, limit: int = 0) -> d
     return grill_items(v, courses, today, limit, mixed=mixed)
 
 
-def due_items(v: Vault, which: str | None, today: dt.date, limit: int) -> dict:
+STALE_DAYS = 14
+
+
+def is_stale(state: dict, overdue_days: int, today: dt.date, stale_days: int = STALE_DAYS) -> bool:
+    """Long overdue: untouched for `stale_days` or more AND late by at least one full
+    interval, so an on-schedule long review (a 21-day rung a day late) is not stale.
+    Stale items are ordinary reviews at lower priority (the method, Choosing reviews)."""
+    last = state.get("last_quizzed")
+    untouched = (today - dt.date.fromisoformat(last)).days if last else None
+    interval = state.get("review_interval") or 0
+    return (untouched is None or untouched >= stale_days) and overdue_days >= interval
+
+
+def due_items(v: Vault, which: str | None, today: dt.date, limit: int, order: str = "urgent",
+              stale_days: int = STALE_DAYS) -> dict:
+    """Due reviews and Error Log redos.
+
+    order "urgent" (default): most overdue plus logged errors first.
+    order "recent": fresh items first, most recently quizzed first, then the stale
+    ones in the same order; redos newest first.
+    """
+    if order not in ("urgent", "recent"):
+        raise EngineError(f"--order must be urgent or recent, not '{order}'")
     mixed = which in (None, "mixed", "all")
     courses = roadmap_courses(v) if mixed else [_course(v, canonical_code(which))]
     progress = read_progress(v)
     errors = read_error_log(v)
     model = read_learner_model(v)
+    log = read_log(v)
+    cues, results = last_cues(log), last_results(log)
     err_count = {}
     for e in errors:
         err_count[e.get("node", "")] = err_count.get(e.get("node", ""), 0) + 1
@@ -335,14 +362,21 @@ def due_items(v: Vault, which: str | None, today: dt.date, limit: int) -> dict:
                 continue
             if s.review and s.review <= today:
                 name = cg.name(n)
-                items.append({"course": code, "name": name, "path": n, "state": s.to_json(),
-                              "overdue_days": (today - s.review).days,
+                state, overdue = s.to_json(), (today - s.review).days
+                items.append({"course": code, "name": name, "path": n, "state": state,
+                              "overdue_days": overdue,
+                              "stale": is_stale(state, overdue, today, stale_days),
                               "errors_logged": err_count.get(name, 0),
+                              "last_result": results.get(name),
+                              "last_cue": (cues.get(name) or [None])[-1],
                               "held_as": (model.get(name) or [{}])[-1].get("text")})
     items.sort(key=lambda x: (-(x["overdue_days"] + 3 * x["errors_logged"]), x["state"]["last_quizzed"] or ""))
+    if order == "recent":   # stable sorts: ties keep the urgent order
+        items.sort(key=lambda x: x["state"]["last_quizzed"] or "", reverse=True)
+        items.sort(key=lambda x: x["stale"])
     capped = 0
     if mixed:
-        # a registered course's mixed_cap keeps its most urgent items only
+        # a registered course's mixed_cap keeps only its first items in the chosen order
         kept, seen = [], {}
         for it in items:
             cap = course_spec(it["course"]).mixed_cap
@@ -362,9 +396,20 @@ def due_items(v: Vault, which: str | None, today: dt.date, limit: int) -> dict:
             problems.append(f"{e.get('node', '?')}: redo date '{e['redo']}' is not YYYY-MM-DD")
             continue
         if when <= today and (mixed or e.get("course", "").upper() == which.upper()):
-            redos.append(e)
+            try:    # a redo logged stale_days or more ago is stale too: recent ones lead
+                old = (today - dt.date.fromisoformat(e.get("date", "")[:10])).days >= stale_days
+            except ValueError:
+                old = False
+            redos.append({**e, "stale": old})
+    if order == "recent":
+        redos.sort(key=lambda e: e.get("date", ""), reverse=True)
+    stale_by_course: dict[str, int] = {}
+    for it in items:
+        if it["stale"]:
+            stale_by_course[it["course"]] = stale_by_course.get(it["course"], 0) + 1
     out = {"date": today.isoformat(), "due": items[:limit] if limit else items,
-           "due_total": len(items), "capped": capped, "redos": redos,
+           "due_total": len(items), "stale_total": sum(stale_by_course.values()),
+           "stale_by_course": stale_by_course, "capped": capped, "redos": redos,
            "exams": [e for e in exams_ahead(v, today) if mixed or e["course"] in courses]}
     if problems:
         out["error_log_problems"] = problems
@@ -386,6 +431,10 @@ def main(argv=None) -> int:
     p = sub.add_parser("next"); p.add_argument("course")
     p = sub.add_parser("due"); p.add_argument("course", nargs="?", default="mixed")
     p.add_argument("--limit", type=int, default=0)
+    p.add_argument("--order", choices=["urgent", "recent"], default="urgent",
+                   help="urgent: most overdue first; recent: fresh items, most recently quizzed first, stale ones last")
+    p.add_argument("--stale-days", type=int, default=STALE_DAYS,
+                   help="days untouched before an item at least one interval late counts as stale")
     p = sub.add_parser("show"); p.add_argument("note")
     p = sub.add_parser("record"); p.add_argument("note")
     p.add_argument("--result", choices=["pass", "fail"], required=True)
@@ -478,7 +527,7 @@ def _run(args) -> int:
     elif args.cmd == "unit":
         out = unit_json(v, canonical_code(args.course), args.which)
     elif args.cmd == "due":
-        out = due_items(v, args.course, today, args.limit)
+        out = due_items(v, args.course, today, args.limit, args.order, args.stale_days)
     elif args.cmd == "proofs":
         mixed = args.course in (None, "mixed", "all")
         courses = roadmap_courses(v) if mixed else [_course(v, canonical_code(args.course))]
