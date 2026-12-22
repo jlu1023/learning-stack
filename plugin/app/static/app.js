@@ -307,12 +307,23 @@ function emptyState(tab) {
 function renderHead() {}
 
 function renderBusy() {
-  const c = chat(state.current);
-  $('#turn-meta').textContent = c.meta || (c.busy ? '' : hintFor(tabOf(state.current)));
+  const c = chat(state.current), line = $('#turn-meta');
+  if (c.meta || c.busy) line.textContent = c.meta || '';
+  else showHint(line, tabOf(state.current));
   $('#composer').classList.toggle('busy', c.busy);
   if (state.current !== 'home') renderStrip();
 }
-const hintFor = tab => tab ? (tab.course ? `/learn:teach ${tab.course} next · /learn:quiz ${tab.course} [mock] · /clear · About` : '/learn:quiz mixed · /learn:primer week · /clear · About for more') : '';
+// The hint under the prompt: the longest of these that fits beside the model, effort and usage (course codes,
+// the window and the usage figures all change its room). Unmeasurable while hidden: then the first.
+const hintsFor = tab => !tab ? [''] : tab.course
+  ? [`/learn:teach ${tab.course} next · /learn:quiz ${tab.course} [mock] · /clear · About`, `/learn:teach ${tab.course} next · /learn:quiz ${tab.course} [mock]`,
+     `/learn:quiz ${tab.course} [mock] · /clear · About`, `/learn:quiz ${tab.course} [mock]`]
+  : ['/learn:quiz mixed · /learn:primer week · /clear · About', '/learn:quiz mixed · /learn:primer week', '/learn:quiz mixed · /clear · About', '/learn:quiz mixed'];
+function showHint(line, tab) {
+  const hints = hintsFor(tab);
+  for (const h of hints) { line.textContent = h; if (!line.clientWidth || line.scrollWidth <= line.clientWidth) return; }
+}
+addEventListener('resize', () => { if (state.current !== 'home') renderBusy(); });
 
 // Grows with the text up to the CSS max-height (about 8 lines, never over a quarter of the window), then scrolls inside, so the question above stays in view.
 function autosize() { const t = $('#input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, parseFloat(getComputedStyle(t).maxHeight) || innerHeight * 0.25) + 'px'; }
@@ -565,7 +576,7 @@ function activate(i, save = true) {
   }
   renderStrip();
   $('#desk').scrollTop = c.scroll[i ?? 'tutor'] ?? (note ? 0 : $('#desk').scrollHeight);
-  if (!note) $('#input').focus();
+  if (!note) { $('#input').focus(); renderBusy(); }
 }
 function closeNote(i) {
   const c = chat(state.current);
@@ -657,6 +668,7 @@ function renderUsage() {
     w[key].resetText = reset;
   }
   line.textContent = parts.join(' · ');
+  if (state.current !== 'home') renderBusy();   // the usage figures take room from the hint
 }
 
 const MODELS = ['default', 'fable', 'opus', 'sonnet', 'haiku'];
