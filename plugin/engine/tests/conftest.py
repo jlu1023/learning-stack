@@ -1,7 +1,12 @@
+import os
 import textwrap
 from pathlib import Path
 
 import pytest
+
+# the parse cache is off for every test (tests rewrite notes many times a second,
+# and the app's tests run the engine too); tests/test_cache.py turns it on
+os.environ["VAULT_LEARNING_CACHE"] = "off"
 
 
 def write(root: Path, rel: str, text: str) -> Path:
@@ -9,6 +14,11 @@ def write(root: Path, rel: str, text: str) -> Path:
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(textwrap.dedent(text).lstrip("\n"), encoding="utf-8")
     return p
+
+
+@pytest.fixture(autouse=True)
+def no_parse_cache(monkeypatch):
+    monkeypatch.setenv("VAULT_LEARNING_CACHE", "off")
 
 
 @pytest.fixture

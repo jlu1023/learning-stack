@@ -166,6 +166,13 @@ class Vault:
         self._scan()
 
     def _scan(self) -> None:
+        # parsed notes are reused between runs when a file's mtime and size are unchanged
+        # (cache.py; the cache lives in the per-user cache folder, never in the vault)
+        from . import cache
+        cache_path = cache.cache_file(self.root)
+        cached = cache.load(cache_path)
+        fresh: dict = {}
+        changed = False
         for dirpath, dirnames, filenames in os.walk(self.root):
             dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
             for fn in filenames:
@@ -175,9 +182,19 @@ class Vault:
                 rel = p.relative_to(self.root).as_posix()
                 self.by_stem[p.stem.lower()].append(rel)
                 self._by_rel_lower[rel[:-3].lower()] = rel
-                text = p.read_text(encoding="utf-8", errors="replace")
-                fm, err, body = parse_frontmatter(text)
+                st = p.stat()
+                stamp = (st.st_mtime_ns, st.st_size)
+                hit = cached.get(rel)
+                if hit is not None and hit[0] == stamp:
+                    fm, err, body = hit[1]
+                else:
+                    text = p.read_text(encoding="utf-8", errors="replace")
+                    fm, err, body = parse_frontmatter(text)
+                    changed = True
+                fresh[rel] = (stamp, (fm, err, body))
                 self.notes[rel] = Note(rel, fm, err, body)
+        if changed or fresh.keys() != cached.keys():
+            cache.save(cache_path, fresh)
 
     def note(self, rel: str) -> Note:
         """Course notes are pre-parsed; anything else is parsed on demand."""
