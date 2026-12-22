@@ -26,6 +26,10 @@ export function render(markdown, { note = false } = {}) {
   if (note) src = src.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
   src = src.replace(/%%[\s\S]*?%%/g, '');
   if (note) src = src.replace(/(^|[ \t])\^[\w-]+[ \t]*(?=\r?$)/gm, '');  // Obsidian block ids
+  // Multiple-choice options come as a tight list, one per line with a bold letter (**A.** ...). Markdown would
+  // run them into one paragraph, so each such line keeps its own line (outside code blocks).
+  src = src.split(/(```[\s\S]*?(?:```|$))/).map((part, i) => i % 2 ? part
+    : part.replace(/([^\n])\r?\n(?=[ \t]*\*\*[A-H][.)]\*\*)/g, '$1  \n')).join('');
   const maths = [];
   src = src.replace(TOKEN, (m, code, disp, par, inl, embed, link) => {
     if (code) return m;

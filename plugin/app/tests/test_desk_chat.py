@@ -91,7 +91,7 @@ def test_no_diagrams_no_list(running, client):
 def test_the_system_note_is_generic_and_keeps_its_instructions():
     for needed in ("$...$", "$$...$$", "LaTeX", "[[Note Name]]", "clickable", "AskUserQuestion does not exist here",
                    "plain text", "wait for the user's typed reply", "the method skill", "Diagram heading",
-                   "never with the question", "Never invent a file name"):
+                   "never with the question", "Never invent a file name", "bold letter (**A.**", "letters of multiple-choice options"):
         assert needed in SYSTEM_NOTE, needed
     # safe to pass through a Windows command shim: no quote or percent characters, one line
     assert not set('"%\r\n') & set(SYSTEM_NOTE)
