@@ -309,15 +309,19 @@ def test_overview_is_built_from_the_engine(running, client):
     xx = data["courses"]["XX201"]
     assert data["course_codes"] == ["XX201", "YY202"] and data["errors"] == {}
     assert xx["nodes"] == 2 and xx["levels"] == {"unseen": 1, "learning": 1}
-    assert xx["due"] == 1 and xx["due_items"][0]["name"] == "Alpha" and xx["due_items"][0]["overdue_days"] > 0
-    assert xx["redos"] == 0 and data["due_total"] == 1
+    assert xx["due_items"][0]["name"] == "Alpha" and xx["due_items"][0]["overdue_days"] > 0
+    assert xx["redos"] == 0
     assert [u["name"] for u in xx["units"]] and xx["units"][0]["nodes"] == 2 and xx["units"][0]["started"] is True
     assert data["courses"]["YY202"]["due"] == 0
-    assert data["stats"] is None       # the public engine has no `stats` command: the page shows no retention line
-    if running.desk.overview.recent_supported:     # an engine that marks long-overdue items
-        assert data["stale_total"] == 0 and xx["stale"] == 0
-    else:
-        assert data["stale_total"] is None and xx["stale"] is None
+    if running.desk.overview.recent_supported:     # an engine that marks long-overdue items: Alpha, a year late, is one
+        assert (xx["due"], xx["stale"], data["due_total"], data["stale_total"]) == (0, 1, 0, 1)
+        assert xx["due_items"][0]["stale"] is True
+    else:                                           # an older engine: every due item is a plain review
+        assert (xx["due"], xx["stale"], data["due_total"], data["stale_total"]) == (1, None, 1, None)
+    if running.desk.overview.stats_supported:      # an engine with `stats`: the page shows a retention line
+        assert data["stats"]["attempts"] >= 1 and isinstance(data["stats"]["reviews"], dict)
+    else:                                           # an older engine: no retention line
+        assert data["stats"] is None
 
 
 def test_overview_puts_recent_reviews_first_and_counts_long_overdue_apart(tmp_path):

@@ -510,8 +510,9 @@ class Overview:
         return out
 
     def stats(self) -> dict | None:
-        """Retention figures, if this engine has a `stats` command. The public
-        engine has none yet, so the page simply shows no retention line."""
+        """Retention figures (`attempts`, and `reviews` as n, passed and rate)
+        from an engine with a `stats` command; None from an older engine, and
+        the page then shows no retention line."""
         if self.stats_supported is False:
             return None
         try:
@@ -520,7 +521,9 @@ class Overview:
             self.stats_supported = False
             return None
         self.stats_supported = True
-        return {k: out.get(k) for k in ("attempts", "reviews")}
+        attempts, reviews = out.get("attempts"), out.get("reviews")
+        return {"attempts": attempts if isinstance(attempts, int) else 0,
+                "reviews": reviews if isinstance(reviews, dict) else None}
 
     def build(self) -> None:
         try:
