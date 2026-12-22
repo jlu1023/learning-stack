@@ -218,6 +218,10 @@ SYSTEM_NOTE = (
     "which exists only because a terminal cannot render LaTeX). Mermaid code blocks render as diagrams. "
     "A [[Note Name]] wikilink, or a Markdown link to a note file, is clickable and opens that note beside "
     "the chat, so link the node you are teaching or testing when its name is not itself the answer. "
+    "Some notes hold lecture diagrams under a Diagram heading, as ![[file.png|width]] lines with a caption. Repeat "
+    "such a line on its own line in your reply, exactly as the note has it, and the diagram appears in the chat. "
+    "When teaching an idea whose note has one, show it without being asked; in a quiz, show it only after the "
+    "user has answered, never with the question. Never invent a file name. "
     "AskUserQuestion does not exist here: ask every question as plain text (multiple-choice options on "
     "their own lines as A, B, C, D), ask for confidence in the same message, then stop and wait for the "
     "user's typed reply. Emphasis is sparse and always means the same thing: bold only the term being "
@@ -250,6 +254,7 @@ class Tutor:
         if course:
             course = re.sub(r'["%\r\n]', "", course)
             note += f" This tab is the {course} compartment: stay on {course} unless the user asks otherwise."
+        note += self.desk.diagram_list(course)
         cmd = [*self.desk.claude_argv(), "-p", "--input-format", "stream-json", "--output-format", "stream-json",
                "--verbose", "--include-partial-messages",
                "--permission-mode", self.desk.permission_mode,
@@ -547,6 +552,10 @@ class Overview:
 # ---------------------------------------------------------------- notes
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp")
 SKIP_DIRS = ("_archive", "node_modules")
+# A note's lecture diagrams, as tools/diagrams/diagrams.py writes them.
+DIAGRAM_BLOCK = re.compile(r"%% diagram:start %%(.*?)%% diagram:end %%", re.S)
+DIAGRAM_EMBED = re.compile(r"!\[\[[^\]\n]+\.(?:png|jpe?g|gif|svg|webp)(?:\|\d+(?:x\d+)?)?\]\]", re.I)
+MAX_DIAGRAMS = 150      # per tab, so the tutor's instructions stay a sensible size
 
 
 class NoteIndex:
@@ -556,6 +565,29 @@ class NoteIndex:
         self.assets: dict[str, Path] = {}
         self.built = 0.0
         self.roots: tuple = ()
+        self._diagrams: tuple | None = None
+
+    def diagrams(self) -> list[tuple[str, str]]:
+        """(note path, embed line) for every diagram in a diagram block,
+        read from the notes (never written) and kept until the index is rebuilt."""
+        self.ensure()
+        if self._diagrams is not None and self._diagrams[0] == self.built:
+            return self._diagrams[1]
+        found: list[tuple[str, str]] = []
+        for paths in self.names.values():
+            for p in paths:
+                try:
+                    if p.stat().st_size > 2_000_000:
+                        continue
+                    text = p.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                if "%% diagram:start %%" not in text:
+                    continue
+                for block in DIAGRAM_BLOCK.findall(text):
+                    found += [(p.as_posix(), m) for m in DIAGRAM_EMBED.findall(block)]
+        self._diagrams = (self.built, found)
+        return found
 
     def ensure(self) -> None:
         roots = tuple(self.desk.roots())
@@ -723,6 +755,25 @@ class Desk:
         self.inside(p)
         return {"name": p.stem, "path": self.relative(p),
                 "markdown": p.read_text(encoding="utf-8", errors="replace")}
+
+    def diagram_list(self, course: str | None) -> str:
+        """The lecture diagrams a tab's tutor may show, so it knows of them
+        without opening a note first: a course tab gets those in its course's
+        notes, a tab with no course all of them. Empty when there are none."""
+        try:
+            found = self.notes.diagrams()
+        except Exception:      # a folder that cannot be read: the tutor works without the list
+            return ""
+        marker = f"/{course.lower()}/" if course else None
+        lines = list(dict.fromkeys(line for path, line in found if (marker is None or marker in path.lower())
+                                   and not re.search(r'["%]', line)))   # nothing a command line could misread
+        if not lines:
+            return ""
+        # One line, like the rest of the note, so a Windows command shim passes it whole.
+        return (" The lecture diagrams you can show in this tab, by the rule above. When one shows the very idea "
+                "you are explaining, in ordinary chat as well as in a lesson, include its line even if you have not "
+                "opened the note, with one short line in italics under it saying what to look at: "
+                + " ".join(lines[:MAX_DIAGRAMS]))
 
     def asset(self, name: str) -> Path:
         self.notes.ensure()

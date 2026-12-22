@@ -152,6 +152,11 @@ body.dragging .composer-row { border-color: var(--accent); border-style: dashed;
 .prose a.wl { cursor: pointer; text-decoration: underline dotted var(--accent) 1px; }
 .prose a:hover { color: var(--accent); }
 .prose img { max-width: 100%; }
+.prose img.embed { display: block; height: auto; margin: 1em auto .5em; padding: var(--s2); background: #fff; border-radius: 3px; cursor: zoom-in; }  /* white ground: slides are black ink */
+.prose em.caption { display: block; max-width: 38em; margin: 0 auto; font-size: .9em; text-align: center; text-wrap: balance; hyphens: none; }
+#zoom { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(20, 18, 14, .6); cursor: zoom-out; }
+#zoom[hidden] { display: none; }
+#zoom img { width: min(94vw, 1500px); height: 92vh; object-fit: contain; background: #fff; padding: var(--s4); border-radius: 3px; }
 .prose .katex { font-size: calc(var(--math) * 1em); }
 .prose .katex-display { margin: .9em 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
 .mermaid-out { text-align: center; margin: 1em 0; overflow-x: auto; }

@@ -64,9 +64,34 @@ def test_tutor_command_resumes_and_blocks_askuserquestion(running, client):
     assert tutor.command("XX201")[-2:] == ["--resume", "abc"]
 
 
+def test_each_tab_is_told_which_lecture_diagrams_it_can_show(running, client, vault):
+    client.get_json("/api/config")
+    (vault / "Courses/XX201/1 Basics/Alpha.md").write_text(
+        "# Alpha\n\n%% diagram:start %%\n## Diagram\n\n![[alpha-sketch.png|520]]\n\n*The sketch (slide 2)*\n"
+        "%% diagram:end %%\n\n![[not-in-a-block.png]]\n![[bad%name.png|300]]\n", encoding="utf-8")
+    (vault / "Courses/YY202/1 Spaces/Limit.md").write_text(
+        "%% diagram:start %%\n![[yy-ball.png|400]]\n![[bad%name.png|300]]\n%% diagram:end %%\n", encoding="utf-8")
+    running.desk.notes.built = 0          # the index is rebuilt, as it is every few minutes
+    note = lambda tab: (lambda cmd: cmd[cmd.index("--append-system-prompt") + 1])(running.desk.tutor.command(tab))
+    xx, yy, general = note("XX201"), note("YY202"), note("General")
+    assert "![[alpha-sketch.png|520]]" in xx and "yy-ball" not in xx and "not-in-a-block" not in xx
+    assert "![[yy-ball.png|400]]" in yy and "alpha-sketch" not in yy
+    assert "alpha-sketch" in general and "yy-ball" in general
+    for text in (xx, yy, general):
+        assert "bad%name" not in text and not set('"%\r\n') & set(text)
+    assert vault.joinpath("Courses/XX201/1 Basics/Alpha.md").read_text(encoding="utf-8").startswith("# Alpha")
+
+
+def test_no_diagrams_no_list(running, client):
+    client.get_json("/api/config")
+    cmd = running.desk.tutor.command("XX201")
+    assert "lecture diagrams you can show" not in cmd[cmd.index("--append-system-prompt") + 1]
+
+
 def test_the_system_note_is_generic_and_keeps_its_instructions():
     for needed in ("$...$", "$$...$$", "LaTeX", "[[Note Name]]", "clickable", "AskUserQuestion does not exist here",
-                   "plain text", "wait for the user's typed reply", "the method skill"):
+                   "plain text", "wait for the user's typed reply", "the method skill", "Diagram heading",
+                   "never with the question", "Never invent a file name"):
         assert needed in SYSTEM_NOTE, needed
     # safe to pass through a Windows command shim: no quote or percent characters, one line
     assert not set('"%\r\n') & set(SYSTEM_NOTE)

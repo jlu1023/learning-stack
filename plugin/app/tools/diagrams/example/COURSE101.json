@@ -1,0 +1,22 @@
+[
+  {
+    "file": "course101-open-ball.png",
+    "pdf": "Lecture 2.pdf",
+    "page": 5,
+    "crop": [0.08, 0.22, 0.92, 0.78],
+    "notes": ["Open Ball"],
+    "width": 520,
+    "caption": "A ball around x, and a smaller ball around a point inside it",
+    "source": "Lecture 2, slide 5"
+  },
+  {
+    "file": "course101-squeeze.png",
+    "pdf": "Notes/Chapter 3.pdf",
+    "page": 12,
+    "crop": [0.1, 0.35, 0.9, 0.7],
+    "notes": ["Squeeze Theorem", "Courses/COURSE102/2 Continuity/Continuity"],
+    "width": 460,
+    "caption": "The middle graph is trapped between the other two near the point",
+    "source": "Chapter 3, p. 12"
+  }
+]

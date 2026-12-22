@@ -389,11 +389,39 @@ async function send(text, queued) {
     if (state.current === id) renderBusy();
   };
   const timer = setInterval(tick, 1000);
+  // A reply is redrawn many times a second as it arrives. Each lecture diagram is loaded once and the same
+  // element is put back every time, so it never blinks, and the page follows when it first takes up room.
+  const pics = new Map();
+  const nearEnd = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140;
+  const draw = (markdown, options) => {
+    const box = document.createElement('template');   // inert: nothing in it loads
+    box.innerHTML = render(markdown);
+    const keys = [...box.content.querySelectorAll('img.embed')].map((img, i) => {
+      const src = img.getAttribute('src'), key = `${i} ${src}`;
+      if (!pics.has(key)) pics.set(key, picture(src, img.alt, img.getAttribute('width')));
+      const slot = el('span'); slot.dataset.pic = i;
+      img.replaceWith(slot);
+      return key;
+    });
+    prose.replaceChildren(box.content);
+    const ready = enhance(prose, options);   // callouts are rebuilt from their HTML, so the pictures go in after
+    for (const slot of prose.querySelectorAll('span[data-pic]')) slot.replaceWith(pics.get(keys[slot.dataset.pic]));
+    return ready;
+  };
+  const picture = (src, alt, width) => {
+    const pic = el('img', 'embed');
+    pic.alt = alt; pic.title = 'Click to enlarge'; if (width) pic.width = width;
+    pic.hidden = true;           // takes no room until it is ready, then appears whole
+    const appear = () => { const near = nearEnd(); pic.hidden = false; if (near) follow(); };
+    pic.onload = appear;
+    pic.onerror = () => { pic.alt = `diagram not found: ${alt}`; appear(); };
+    pic.src = src;
+    return pic;
+  };
   const paint = () => {
     pending = false;
-    const near = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140;
-    prose.innerHTML = render(buffer);
-    enhance(prose, { diagrams: false });
+    const near = nearEnd();
+    draw(buffer.replace(/!\[\[[^\]\n]*\]?$/, ''), { diagrams: false });   // a diagram's name still being typed is not shown
     if (near) follow();
   };
   const handle = ev => {
@@ -439,9 +467,9 @@ async function send(text, queued) {
   if (c.stopped) { c.meta = `Stopped after ${secs(Date.now() - started)}.`; c.stopped = false; }
   c.busy = false; c.abort = null;
   prose.classList.remove('cursor');
-  prose.innerHTML = render(buffer || '*(no reply)*');
-  await enhance(prose);
-  if (state.current === id) { renderBusy(); follow(); }
+  const atEnd = nearEnd();
+  await draw(buffer || '*(no reply)*');
+  if (state.current === id) { renderBusy(); if (atEnd) follow(); }
   renderRail();
   state.stale = true;  // refreshed when Home is next opened: engine calls are slow and would compete with the tutor
   const next = c.queue.shift();
@@ -644,6 +672,8 @@ document.addEventListener('click', e => {
   try { target = decodeURIComponent(target); } catch (err) { /* keep it as written */ }
   openNote(target, { side: e.shiftKey });
 });
+document.addEventListener('click', e => { if (e.target.matches('img.embed')) { $('#zoom img').src = e.target.src; $('#zoom img').alt = e.target.alt; $('#zoom').hidden = false; } });
+$('#zoom').onclick = () => { $('#zoom').hidden = true; };
 document.querySelectorAll('.side-tabs button').forEach(b => b.onclick = () => setPane(b.dataset.pane));
 $('#side-close').onclick = () => { $('#side').hidden = true; };
 $('#btn-settings').onclick = () => { buildSettings(); $('#settings').hidden = false; };
@@ -653,7 +683,8 @@ $('#btn-full').onclick = () => document.fullscreenElement ? document.exitFullscr
 addEventListener('keydown', e => {
   if (e.key === 'F11') { e.preventDefault(); $('#btn-full').click(); return; }  // page fullscreen, so Esc leaves it
   if (e.key === 'Escape') {
-    if (!$('#settings').hidden || !$('#about').hidden) { $('#settings').hidden = true; $('#about').hidden = true; }
+    if (!$('#zoom').hidden) $('#zoom').hidden = true;
+    else if (!$('#settings').hidden || !$('#about').hidden) { $('#settings').hidden = true; $('#about').hidden = true; }
     else if (state.current !== 'home' && chat(state.current).busy) stop();
     else $('#side').hidden = true;
   }
