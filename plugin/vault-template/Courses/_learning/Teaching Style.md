@@ -89,7 +89,11 @@ Courses differ, so each course can have its own style here, overriding the defau
 
 **Style, not topics.** Past papers are not a guide to which topics will come up, since examiners often set unfamiliar questions. Overrides shape *how* a course is taught and marked, never *what* is skipped: every syllabus topic is taught in full.
 
-**Past papers are my own practice.** They are never taught from and their solutions are never shown. Quizzes, pass 3 and unit tests may mirror a past-paper question with the numbers, parameters, functions or spaces changed (never the paper's own numbers), labelled "(past-paper style)". Full papers are my timed mocks, for time management. Delete this paragraph if my institution's rules do not allow it.
+**Past papers are my own practice.** They are never taught from and their solutions are never shown. Full papers are my timed mocks, for time management.
+
+Past-paper-style questions: off
+
+(Change `off` to `on` only if my institution's rules allow it. Then quizzes, pass 3, unit tests and the mock bank may mirror a past-paper question with the numbers, parameters, functions or spaces changed, never the paper's own numbers, labelled "(past-paper style)".)
 
 The three examples below show the three common shapes. Rename the headings to your course codes, or delete them.
 

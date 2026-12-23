@@ -81,7 +81,7 @@ A pass moves you up a stage and brings the proof back in 3 days; a solo pass bri
 
 Courses differ: a proof course rewards exact statements and justified steps, a methods course rewards choosing and carrying out the right method, an applied course rewards numbers and interpretation. Each course can have:
 
-- an **Exam Profile** (`Templates/Exam Profile.md`), recording how the course is examined and marked, read from past papers for **style only** (the profile never holds a question). Past-paper questions may be mirrored in quizzes with the numbers or functions changed (never the paper's own numbers or solutions), and full past papers stay your own timed mocks, for time management;
+- an **Exam Profile** (`Templates/Exam Profile.md`), recording how the course is examined and marked, read from past papers for **style only** (the profile never holds a question). full past papers stay your own timed mocks, for time management, and, only if you turn it on in your Teaching Style, past-paper questions may be mirrored in quizzes with the numbers or functions changed (never the paper's own numbers or solutions);
 - a **course override** in your Teaching Style, which changes the teaching ladder and the marking for that course.
 
 Profiles never decide which topics to skip: examiners often set unfamiliar questions, so every syllabus topic is taught in full.

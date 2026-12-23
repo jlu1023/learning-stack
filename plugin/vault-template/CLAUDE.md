@@ -8,7 +8,7 @@ This vault holds course notes in small linked pieces, plus the learner's progres
 - **Learner state is written only by the engine** (`record`), never by hand. See Learner state below.
 - Never rewrite a `human_authored: true` note without asking.
 - Never put copyrighted material into notes wholesale: notes are in your own words, with `section:` pointing at the source. Exercises the source leaves to the reader stay unsolved (see INTEGRITY.md in the repository).
-- Past exam papers are never teaching material, and their solutions are never used. A course's Exam Profile may record how the course is examined (style), never what was asked. Quizzes may mirror a past-paper question with new numbers, and full papers stay the learner's own timed mocks (the `method` skill, Integrity).
+- Past exam papers are never teaching material, and their solutions are never used. A course's Exam Profile may record how the course is examined (style), never what was asked. Full papers stay the learner's own timed mocks; quizzes mirror a past-paper question with new numbers only if Teaching Style says `Past-paper-style questions: on` (the `method` skill, Integrity).
 - Do not touch `.obsidian/`. Do not run `git` here unless the owner asks.
 
 ## Folders

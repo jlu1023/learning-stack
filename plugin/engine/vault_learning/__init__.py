@@ -1,3 +1,3 @@
 """vault-learning: course roadmaps and learner state for an Obsidian learning vault."""
 
-__version__ = "1.6.2"
+__version__ = "1.7.0"

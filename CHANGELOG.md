@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.7.0
+
+Teaching rules
+- Confidence comes in three bands (low, mid, high), recorded as 2, 3 and 5: a low-confidence pass keeps its rung and level, a high one climbs two rungs.
+- Reviews keep to the spaced plan with the most recently learnt first, about one question in four long overdue, no repeats of yesterday's passes and at most two of yesterday's misses. Saying "I need to relearn X" takes it out of reviews until it is passed in `/learn:teach <course> relearn`.
+- Arcs: linked notes taught as one line of reasoning with a prediction at each joint and a combined lock-in, each note still recorded on its own (no limit on the number of notes when they are similar). Every teaching message opens with a position line; a note's lecture diagram is shown unasked when teaching, and only after the answer in a quiz.
+- New quiz modes: `/learn:quiz <course> grill`, the concept grill that is now the last stage of every Roadmap, and `/learn:quiz <course> mock`, exam-style questions from a bank built only by `mock build` when you ask.
+- Chat maths is LaTeX where the front end renders it and Unicode in a terminal; multiple-choice options sit on their own lines with bold letters, and confidence may follow the letter.
+- Past-paper-style questions, off by default: if your institution allows it, `Past-paper-style questions: on` in your Teaching Style lets quizzes mirror a past-paper question with changed numbers (never the paper's own numbers or solutions); INTEGRITY.md updated. Full papers stay your own timed mocks. Primers may run to 500 words.
+
+Engine
+- `record --confidence 1-5` and `--cue <class>`; every attempt is logged in `Courses/_learning/record-log.csv`; new `stats` (pass rate by review gap, course, confidence and cue; proofs by stage). The cue is now tracked by the engine.
+- Exam dates from an Exams table in `Timetable.md`: a review that would land after exam day minus 2 moves into the week before; `due` lists upcoming exams.
+- `due --order recent`, a `stale` mark on each review and redo, `last_result` in `due` and `graph`, and `due --stale K` to keep places for long-overdue items.
+- `relearn add|drop|list` (`Courses/_learning/relearn.csv`): listed notes leave `due`, their redos and `grill` until a recorded pass.
+- `grill [COURSE|mixed]`, and a Concept grill section in every Roadmap.
+- On-request modules (module MOC `on_request: true`): `next` never picks them; `graph` and `unit` mark them.
+- Optional phone reviews through Anki (`anki push|pull`, via the AnkiConnect add-on on your own computer; the engine stays the only scheduler).
+- A parse cache in the per-user cache folder (JSON, keyed by modification time and size; `VAULT_LEARNING_CACHE=off` turns it off).
+
+Study Desk
+- Attach button: a paperclip beside the prompt takes several files at once: photos, PDF, Word, PowerPoint, Excel, and text or code files, 20 MB each, kept a week. A file it cannot take (such as an iPhone `.heic`) is named in the status line instead of being ignored.
+- Morning review: the first time the app is opened each day it lands on General with `/learn:quiz mixed 20` typed in and a brief of what is due (fresh reviews per course, long-overdue ones after those, exam countdown). Set or turn off in `config.json`; `windows/register_morning.ps1` adds an optional daily task (09:00 by default) that opens or brings forward the app.
+- Lecture diagrams: diagram embeds in notes show centred with their caption, in notes and in chat, load once per reply (no blinking) and enlarge on click; each tab's tutor is told which diagrams it can show. `tools/diagrams/diagrams.py` cuts figures from your own PDFs by a manifest (optional pypdfium2 and Pillow).
+- Optional dictation: with faster-whisper installed, a mic button (and Ctrl+M) turns speech into text on your computer; audio is kept in memory only.
+- Home and Units: reviews listed most recent first, long-overdue ones counted in their own column, on-request units left out, exam dates and review stats shown when the engine has them.
+- The hint line and About cover mock, grill and relearn, and the hint always fits; the input box grows to about 8 lines, then scrolls; options render one per line with bold letters.
+
 ## 1.6.2
 
 - Study Desk: Up and Down in the prompt recall that tab's last 10 prompts, as in the terminal. They are kept in the browser (local storage), so they survive a reload and a server restart; conversations still live only while the server runs.

@@ -77,7 +77,7 @@ The loop is Eero Alvar's (probe, plan, teach one node, lock in), built on retrie
 
 ## Integrity
 
-The AI tests; you learn. Hints before answers, problem sheets and past papers cited rather than solved (also in your own connected notes), past papers never taught from (a quiz may mirror a question with new numbers; full papers stay your own timed mocks), and your institution's rules on AI come first. Read [INTEGRITY.md](INTEGRITY.md) before using it for a course.
+The AI tests; you learn. Hints before answers, problem sheets and past papers cited rather than solved (also in your own connected notes), past papers used for exam format only (unless you turn on past-paper-style questions with new numbers), and your institution's rules on AI come first. Read [INTEGRITY.md](INTEGRITY.md) before using it for a course.
 
 ## Repository layout
 
