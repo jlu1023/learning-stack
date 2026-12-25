@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.0
+
+Teaching rules
+- The fast pass, `/learn:teach <course> fast`, for when time is short: an overview from the unit's primer, one batch of exam-style questions, and teaching only for what you miss or are unsure of. Once the idea and the set-up are right, routine working (linear equations, long arithmetic) is left out; a calculation is still worked when the exam marks it and you have not done one like it, when its number is needed, or when you ask. Each course override can list what keeps full depth ("Fast pass keeps"). Type `fast` or `full` to switch mid-session; the session file records `mode: fast` and nodes learnt this way are marked for pass 2.
+
+App
+- A Refresh button re-reads the vault, so Home and the review counts update at once. The sidebar's buttons sit in a two-by-two grid.
+
 ## 1.7.0
 
 Teaching rules

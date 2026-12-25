@@ -1,7 +1,7 @@
 ---
 name: teach
 description: Socratic teaching session on one course - primer for a new lecture, probe, plan, teach one node (or one arc of linked nodes) at a time, and lock in each with quick recall; relearning, unit tests, and the proof track for writing proofs. Use when the learner asks to be taught a course, module or note from their vault, or to practise proofs.
-argument-hint: <course> [module | note name | next | deepen | relearn | resume | test [unit] | proofs [unit] | <module> final], or proofs alone
+argument-hint: <course> [fast] [module | note name | next | deepen | relearn | resume | test [unit] | proofs [unit] | <module> final], or proofs alone
 disable-model-invocation: true
 ---
 
@@ -10,6 +10,7 @@ Run a teaching session for `$ARGUMENTS`.
 1. **Load the rules.** Load the `method` skill and follow it for everything below. Then read `Courses/_learning/Learner Profile.md` and `Courses/_learning/Teaching Style.md`; Teaching Style overrides the method's teaching and probing defaults, as the method says. `VL` means the engine command in the method skill.
 
 2. **Load the graph.** Parse the course code from `$ARGUMENTS` and run `VL graph <COURSE>`. If the course has no roadmap, run `VL roadmap <COURSE>` first. Resolve the target:
+   - `fast` before any target (`/learn:teach COURSE101 fast`, `/learn:teach COURSE101 fast next`): resolve the rest of the target as below, then teach it as the fast pass (method, Fast pass): step 4 is the overview, step 5 is replaced by the question batch, and steps 6 and 7 teach only what the learner missed, with the course's must-keep list at full depth. The session file gets `mode: fast`. `fast` or `full` typed mid-session switches from the next node; `resume` keeps the session's `mode`.
    - `next` (or nothing): count the notes on the relearn list (`VL relearn list <COURSE>`) and the nodes with `last_result: fail` in `VL graph <COURSE>`; if there are any, say how many in one line and offer `relearn`, then carry on unless the learner takes it. Then look for **pass 2 candidates**: nodes in this course at `learning` whose `mastery_since` is at least 3 days ago (from the learner-state fields in `VL graph`). If any exist, plan up to 3 of them, oldest first. Otherwise run `VL next <COURSE>`.
    - `deepen`: plan the course's `learning` nodes for pass 2 now, even if fewer than 3 days have passed (for a homework deadline).
    - `relearn`: first the notes on the relearn list (`VL relearn list <COURSE>`), then the nodes missed in reviews (`last_result: fail` in `VL graph <COURSE>`, latest `last_quizzed` first, since a node just missed is neither `stale` nor due until tomorrow), then, if the learner wants more, the course's stale items (the `stale: true` items of `VL due <COURSE> --order recent`). Group them by `unit` and probe each group (step 5), counting them as not known even at `secure`: a reasoned pass records as a review and clears at once (a pass takes a note off the relearn list). Then plan from what failed (step 6), with the pass that matches each node's level.

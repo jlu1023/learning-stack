@@ -60,6 +60,10 @@ The schedule decides what is due; the tutor decides what goes into a batch:
 - **No repeats from yesterday.** Yesterday's passes wait a day; at most two of yesterday's misses come back, in a clearly different form. Something first learnt yesterday does return today.
 - **Relearn on request.** Saying "I need to relearn this" takes those notes out of reviews until you have passed them again in `/learn:teach <course> relearn`.
 
+## The fast pass
+
+When time is short, `/learn:teach <course> fast` trades depth for speed without skipping anything: a ten-minute overview from the unit's primer, then one exam-style question per idea in a single batch, and teaching only for what you miss or are unsure of. Once you have the idea and the set-up is right, routine working (solving linear equations, long arithmetic) is left out; a calculation is still worked when the exam marks it and you have not done one like it, or when its number is needed. Each course can list what keeps full depth even here, such as bookwork proofs. Spacing, levels and reviews are unchanged, and ideas learnt this way are marked so the second pass starts from the deeper rungs. Typing `fast` or `full` switches mid-session.
+
 ## The concept grill and mock exams
 
 The last stage of every course's roadmap is a **concept grill** (`/learn:quiz <course> grill`): a rapid pass over the whole course on concepts only, definitions with every hypothesis, when to use which, true or false with a reason, telling look-alikes apart. Interleaved practice of this kind trains discrimination between similar ideas (Rohrer and Taylor, 2007).

@@ -224,7 +224,7 @@ async function syncTabs() {
 async function loadOverview(refresh = false) {
   try {
     state.overview = await (await api('/api/overview' + (refresh ? '?refresh=1' : ''))).json();
-  } catch (e) { return; }
+  } catch (e) { const b = $('#btn-refresh'); b.disabled = false; b.textContent = 'Refresh'; return; }
   await syncTabs();
   renderRail();
   if (state.current === 'home') renderHome(); else { renderHead(); renderSidePanes(); }
@@ -233,6 +233,7 @@ async function loadOverview(refresh = false) {
     if (!state.overview.loading) state.morningNote = null;
   }
   if (state.overview.loading) setTimeout(loadOverview, 2500);
+  else { const b = $('#btn-refresh'); b.disabled = false; b.textContent = 'Refresh'; }
 }
 
 // ------------------------------------------------------------ morning review
@@ -802,6 +803,10 @@ $('#side-close').onclick = () => { $('#side').hidden = true; };
 $('#btn-settings').onclick = () => { buildSettings(); $('#settings').hidden = false; };
 $('#settings-close').onclick = () => { $('#settings').hidden = true; };
 $('#settings').addEventListener('click', e => { if (e.target.id === 'settings') $('#settings').hidden = true; });
+$('#btn-refresh').onclick = () => {   // Home and the due counts, re-read from the vault now
+  const b = $('#btn-refresh'); b.disabled = true; b.textContent = 'Refreshing…';
+  state.stale = false; loadOverview(true);
+};
 $('#btn-full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
 addEventListener('keydown', e => {
   if (e.key === 'F11') { e.preventDefault(); $('#btn-full').click(); return; }  // page fullscreen, so Esc leaves it

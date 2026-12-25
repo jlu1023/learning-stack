@@ -75,6 +75,12 @@ Proofs are learned, not recalled: lock-ins and `/learn:quiz` never ask me to wri
 - **Multiple choice in chat:** each option on its own line with a bold letter, no descriptions, a blank line between questions.
 - **Maths in chat** is LaTeX where the app renders it, plain text or Unicode in a terminal. Notes stay LaTeX.
 
+## Fast pass
+
+- **When time is short,** `/learn:teach <course> fast` gives an overview, then exam-style questions straight away, and teaches only what I miss or am unsure of. Every topic is still covered, at less depth. Typing `fast` or `full` switches at any point.
+- **No pointless calculation:** once I have the idea and the set-up is right, the mechanical working (solving linear equations, routine algebra, long arithmetic) is left out. I still calculate when the exam marks that calculation and I have not done one like it yet, when the number is needed, or when I ask.
+- Each course override can list what keeps full depth even in the fast pass ("Fast pass keeps").
+
 ## Reviews
 
 - **Recent first:** what I learnt or last reviewed most recently comes first, and recent mistakes lead, so learning feeds straight into recall. The point is keeping to the spaced plan (1, 3, 7, 21, 60 days), not recency for its own sake.
@@ -87,7 +93,7 @@ Proofs are learned, not recalled: lock-ins and `/learn:quiz` never ask me to wri
 
 Courses differ, so each course can have its own style here, overriding the default ladder for that course only. Draft each one from the course's Exam Profile (the kinds of question and skill the exam rewards, and how answers are marked) and add it once you have checked it.
 
-**Style, not topics.** Past papers are not a guide to which topics will come up, since examiners often set unfamiliar questions. Overrides shape *how* a course is taught and marked, never *what* is skipped: every syllabus topic is taught in full.
+**Style, not topics.** Past papers are not a guide to which topics will come up, since examiners often set unfamiliar questions. Overrides shape *how* a course is taught and marked, never *what* is skipped: every syllabus topic is taught in full (the fast pass covers every topic too, at less depth).
 
 **Past papers are my own practice.** They are never taught from and their solutions are never shown. Full papers are my timed mocks, for time management.
 
@@ -106,6 +112,8 @@ Mostly proof, with exact statements and unseen questions. **Keep the full defaul
 - **Decide, then prove:** passes 2 and 3 include fresh "is it true that...?" items built from the notes. I decide first, then prove it or give a counterexample.
 - **New settings:** application uses a space not seen in the notes.
 
+**Fast pass keeps:** the bookwork proofs and the exact statements of the main theorems.
+
 **Marking my work:** a statement passes only if it is exact (point to the missing condition). A proof passes if every step is justified; any valid route counts. Flag the first unjustified step and every cited theorem whose hypotheses I did not check. A verdict with no argument fails.
 
 ### Example: a methods-led course (for example, applied calculus)
@@ -121,6 +129,8 @@ Most marks are for choosing and carrying out a method. **Method notes use a meth
 
 **Recall and method, not proof:** state definitions and conditions accurately and say when a result applies; nothing on the proof track except the derivations the Exam Profile marks as bookwork, or when I ask.
 
+**Fast pass keeps:** one worked problem for each method the exam asks for.
+
 **Marking my work:** every justification is a marked step. Check that I stated each rule's condition before using it, and that the arithmetic is exact. A right answer with a missing justification is partial: name the missing step.
 
 ### Example: an applied, numerical course (for example, introductory finance)
@@ -134,6 +144,8 @@ Models carried through to numbers, then explained. **Ladder:**
 5. **Evaluate a statement:** a fresh true-or-false statement. Verdict first, then two or three sentences of reasoning, including why a plausible-sounding version fails.
 6. **Theory against data:** what the evidence shows, where the lectures cover it.
 7. **Lock-in.**
+
+**Fast pass keeps:** one worked calculation of each kind the exam asks for (set-up only once I have done one) and one line of why.
 
 **Marking my work:** method credit separately from arithmetic; a bare true or false earns nothing; a missing interpretation loses its share. Report a mark out of a typical part (for example "2 of 3: verdict and mechanism right, the reason it fails is missing").
 

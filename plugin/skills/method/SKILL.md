@@ -105,7 +105,7 @@ Before teaching, find exactly where the learner's understanding ends on everythi
 
 ## Teaching
 
-1. **One node per step** (linked nodes may form one arc, below). One idea, then hand the turn back. No lectures, no finishing the slide, no previews. A few lines and one question.
+1. **One node per step** (linked nodes may form one arc, below). Rules 1 to 3 are the full method; the fast pass (below) replaces the prediction turns and per-node teaching with a question batch. One idea, then hand the turn back. No lectures, no finishing the slide, no previews. A few lines and one question.
 2. **Concrete before symbolic.** A small explicit example first, then the statement.
 3. **Predict, teach, check.** Each step opens with a prediction, asked on its own turn before anything is taught: point at what the current picture cannot handle and let the learner attempt the next move (a prediction they cannot finish is fine; the attempt is the point). Open the teaching by resolving it: what they said, what is true, and why. Close the step with one check that uses the idea on a new case, never one they could answer by copying the lines above it; a missed check is repaired before anything is built on it. Skip the prediction only on a repair or wrap-up turn.
 4. **Hint ladder,** one rung per turn: a question pointing at the idea; the name of the tool or earlier result; the first step only. Never the full solution unless they type `SOLUTION PLEASE`. A skipped or misread given is pointed at first; clarifying the question is free. Needing rung 3 means the problem was beyond them for now: make the next one easier.
@@ -186,6 +186,19 @@ Before teaching, find exactly where the learner's understanding ends on everythi
 
 Ask probes at the level the node would be quizzed at, so a pass is not flattering. The session file gets the per-strand `Edge:` lines (Probing).
 
+## Fast pass
+
+A second way to teach new material, for when time is short. `/learn:teach <COURSE> fast [target]` starts it; typing `fast` or `full` at any point switches mode from the next node, and the session file's `mode:` keeps it for `resume`. The full method above stays the default. The fast pass still covers every topic, at less depth; nothing is skipped.
+
+1. **Overview, about 10 minutes.** The unit's primer (Primers and the week ahead) as the big picture: what the unit is for, its key results, and what each is used for. Show the saved primer; if there is none, write it first as usual. No prerequisite check.
+2. **Straight to questions.** One exam-style question per node, or one per cluster of similar nodes, at the level the Exam Profile says is asked (or the notes' own level if there is none), in one batch: one list, answered in one block, one confidence for the group. No probe and no prediction turns.
+3. **Teach only what they get wrong.** A reasoned pass at mid or high confidence is a lock-in pass: record it, no teaching. A miss, an unreasoned answer, or low confidence: a short teach of that node only (motivate it in a sentence, give the chain, then the statement from the note), grouped into arcs where the nodes link.
+4. **No grinding once the concept is there.** When the learner has the idea and the set-up is right, stop: the set-up line and the named steps are the answer. Leave out mechanical work (solving linear equations, routine algebra, long arithmetic, a second integral of the same kind). Work a calculation through only when that calculation is itself what the exam marks and the learner has not yet done one of its kind, when the number is needed for the next step or for an interpretation, or when they ask.
+5. **One lock-in per group,** with at least one question per node, each node recorded on its own (Lock-in pass and fail rules unchanged). A node that fails the retry is recorded as a fail and comes back tomorrow, as usual.
+6. **Full depth for the course's must-keep list** (Teaching Style, the course's override, "Fast pass keeps"): those nodes get the full ladder even in the fast pass. If a course has no list, keep full depth for the bookwork proofs and the topics its Exam Profile shows in most papers.
+7. **Unchanged:** the engine's spacing and level rules, the hint ladder and `SOLUTION PLEASE`, the proof track, lecture diagrams (shown while teaching, only after the answer in a question), the Error Log and the Learner Model. Reviews follow the normal plan; no extra review sessions are added for fast-pass nodes.
+8. The session file gets `mode: fast` and, per node, `(fast)` after its result, so a later pass 2 knows the node was learnt at speed and starts with the ladder's later rungs rather than assuming them.
+
 ## Unit tests, finals, the grill and mocks
 
 **Unit test.** When every node in a unit is at least `learning` (`unit <COURSE> <N>`) and no `sessions/... <COURSE> Unit <N> test.md` exists, `teach` offers it before new material; the learner may decline. `teach <COURSE> test [N]` runs it any time.
@@ -262,7 +275,7 @@ Implemented by `record`; stated so the rules are visible.
 
 `stage` is the stage attempted; "Where it broke" is the first step that failed or needed help ("none" if clean). Never edit old lines.
 
-**Session file** `Courses/_learning/sessions/YYYY-MM-DD <COURSE> <topic>.md`, frontmatter `title`, `type: session`, `course`, `date`, `status: open|complete`, `stopped_at: "<node>, rung <n>"`, `nodes`, `results: {passed: [], failed: [], reviews: {passed: n, failed: n}}`, `created`, `updated`. Body: the probe's `Edge:` lines, the plan as a small Mermaid diagram (plain labels), one section per node (questions with their cue class, answers, confidence, verdict, errors), then next steps.
+**Session file** `Courses/_learning/sessions/YYYY-MM-DD <COURSE> <topic>.md`, frontmatter `title`, `type: session`, `course`, `date`, `status: open|complete`, `mode: full|fast` (full if absent), `stopped_at: "<node>, rung <n>"`, `nodes`, `results: {passed: [], failed: [], reviews: {passed: n, failed: n}}`, `created`, `updated`. Body: the probe's `Edge:` lines, the plan as a small Mermaid diagram (plain labels), one section per node (questions with their cue class, answers, confidence, verdict, errors), then next steps.
 
 **Learner Model** (`Courses/_learning/Learner Model.md`): a background record of how the learner holds each node, so a review after a long gap does not start cold. Never shown or mentioned in chat unless they ask. When a node's answers or reasoning in a session showed how they think about it (a picture, a framing, a rule of thumb, a chain, a confusion), append one line at the session's close:
 
@@ -292,6 +305,7 @@ Implemented by `record`; stated so the rules are visible.
 | `use the quiz tool` | In a terminal: re-ask through `AskUserQuestion`. |
 | `hint` | The next rung of the hint ladder, nothing more. |
 | `SOLUTION PLEASE` | The full worked solution; a fail unless already passed. |
+| `fast` / `full` | Switch to the fast pass (Fast pass) or back to the full method, from the next node. |
 | `move on` | Record the node as it stands (fail if not passed), next node, no follow-ups. |
 | `why` | The last step again, smaller, with a concrete example. |
 | `harder` | For the rest of the node: fewer hints, free response, a near-miss twin next. |
