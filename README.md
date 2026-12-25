@@ -1,6 +1,6 @@
-# Learning Stack
+# Socratic Tutor
 
-[![tests](https://github.com/jlu1023/learning-stack/actions/workflows/tests.yml/badge.svg)](https://github.com/jlu1023/learning-stack/actions/workflows/tests.yml)
+[![tests](https://github.com/jlu1023/socratic-tutor/actions/workflows/tests.yml/badge.svg)](https://github.com/jlu1023/socratic-tutor/actions/workflows/tests.yml)
 
 A **Claude Code plugin** that turns your notes into a Socratic tutor: in an Obsidian vault, or in any folder of PDFs, Markdown or photos of handwritten pages. It gives you a primer before each lecture, teaches one idea at a time from your own material, makes you work every step, quizzes you to lock each idea in, and brings it back on a spaced schedule until you know it. An optional module adds what your lecturer said aloud, from Granola lecture transcripts.
 
@@ -17,8 +17,8 @@ You need [Claude Code](https://code.claude.com) and Python 3.10 or later (most M
 In Claude Code, in the folder you want to study in:
 
 ```
-/plugin marketplace add jlu1023/learning-stack
-/plugin install learn@learning-stack
+/plugin marketplace add jlu1023/socratic-tutor
+/plugin install learn@socratic-tutor
 /learn:setup
 ```
 

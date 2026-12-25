@@ -19,8 +19,8 @@ claude
 Then:
 
 ```
-/plugin marketplace add jlu1023/learning-stack
-/plugin install learn@learning-stack
+/plugin marketplace add jlu1023/socratic-tutor
+/plugin install learn@socratic-tutor
 ```
 
 Restart Claude Code if it asks.

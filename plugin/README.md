@@ -7,8 +7,8 @@ It needs only Python 3.10 or later: the engine in `engine/` and the app in `app/
 Install:
 
 ```
-/plugin marketplace add jlu1023/learning-stack
-/plugin install learn@learning-stack
+/plugin marketplace add jlu1023/socratic-tutor
+/plugin install learn@socratic-tutor
 /learn:setup
 ```
 
