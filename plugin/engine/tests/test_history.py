@@ -30,9 +30,9 @@ def test_low_confidence_pass_keeps_rung_and_level():
     assert apply_result(s, True, D, confidence=3) == apply_result(s, True, D)   # mid band: as before
 
 
-def test_high_confidence_climbs_two_rungs_and_caps_at_the_top():
+def test_high_confidence_is_an_ordinary_pass():
     s = State("learning", day(-10), day(-1), D, 1)
-    assert apply_result(s, True, D, confidence=5).review_interval == 7
+    assert apply_result(s, True, D, confidence=5) == apply_result(s, True, D)
     s = State("secure", day(-30), day(-21), D, 21)
     assert apply_result(s, True, D, confidence=5).review_interval == 60
 
@@ -51,7 +51,7 @@ def test_fail_ignores_confidence():
 def test_record_logs_every_attempt(vault, capsys):
     _run(vault, "record", "Alpha", "--result", "pass", "--confidence", "3", capsys=capsys, date=day(0))
     _, out = _run(vault, "record", "Alpha", "--result", "pass", "--confidence", "5", capsys=capsys, date=day(1))
-    assert out["confidence"] == 5 and out["after"]["review_interval"] == 7
+    assert out["confidence"] == 5 and out["after"]["review_interval"] == 3
     rows = read_log(Vault(vault))
     assert [r["result"] for r in rows] == ["pass", "pass"]
     assert rows[0]["was_due"] == "0" and rows[0]["level_before"] == "unseen" and rows[0]["gap_days"] == ""
@@ -117,8 +117,8 @@ def test_stats_groups_scheduled_reviews_by_gap(vault, capsys):
     _run(vault, "record", "Beta", "--result", "pass", "--confidence", "2", capsys=capsys, date=day(4))
     rc, out = _run(vault, "stats", capsys=capsys)
     assert rc == 0 and out["attempts"] == 4 and out["reviews"]["n"] == 2
-    assert out["retention_by_gap"]["1d"]["passed"] == 1 and out["retention_by_gap"]["3d"]["passed"] == 0
-    assert out["retention_by_gap"]["1d"]["verdict"].startswith("too few")
+    assert out["retention_by_gap"]["1-2d"]["passed"] == 1 and out["retention_by_gap"]["3-5d"]["passed"] == 0
+    assert out["retention_by_gap"]["1-2d"]["verdict"].startswith("too few")
     assert out["reviews_by_course"] == {"XX201": {"n": 2, "passed": 1, "rate": 0.5}}
     assert out["calibration_by_confidence"] == {"2": {"n": 1, "passed": 1, "rate": 1.0}}
     assert (out["first"], out["last"]) == (str(day(0)), str(day(4)))
@@ -133,3 +133,44 @@ def test_stats_with_no_log_and_a_bad_since(vault, capsys):
     assert out["attempts"] == 0 and out["retention_by_gap"] == {}
     rc, bad = _run(vault, "stats", "--since", "soon", capsys=capsys)
     assert rc == 2 and "--since" in bad["error"]
+
+
+def test_stats_puts_a_late_review_in_the_gap_that_really_passed(vault, capsys):
+    _run(vault, "record", "Alpha", "--result", "pass", capsys=capsys, date=day(0))
+    _run(vault, "record", "Alpha", "--result", "fail", capsys=capsys, date=day(40))    # rung 1, 39 days late
+    _, out = _run(vault, "stats", capsys=capsys)
+    assert list(out["retention_by_gap"]) == ["36d+"]
+    assert out["pass_rate_by_rung"]["1d"]["n"] == 1 and "verdict" not in out["pass_rate_by_rung"]["1d"]
+
+
+# ---------- slips ----------
+def test_a_slip_and_its_check_are_logged_apart_and_left_out_of_the_rates(vault, capsys):
+    _run(vault, "record", "Alpha", "--result", "pass", capsys=capsys, date=day(0))
+    _run(vault, "record", "Alpha", "--result", "slip", capsys=capsys, date=day(9))
+    _, out = _run(vault, "record", "Alpha", "--result", "pass", "--piece", capsys=capsys, date=day(10))
+    assert out["after"]["mastery"] == "learning" and out["after"]["review_interval"] == 3
+    _, st = _run(vault, "stats", capsys=capsys)
+    assert st["reviews"] == {"n": 0, "passed": 0, "rate": None, "slips": 1}
+    assert [(r["result"], r["source"]) for r in read_log(Vault(vault))] == [("pass", "cli"), ("slip", "cli"), ("pass", "piece")]
+
+
+@pytest.mark.parametrize("argv", [("fail", "--piece"), ("pass", "--repeat"), ("slip", "--teach-back")])
+def test_slip_flags_that_do_not_go_together_are_refused(vault, capsys, argv):
+    rc, out = _run(vault, "record", "Alpha", "--result", *argv, capsys=capsys)
+    assert rc == 2 and argv[1] in out["error"]
+
+
+# ---------- late passes ----------
+def test_a_late_pass_earns_the_wait_only_on_an_easy_note(vault, capsys):
+    for note, second in (("Alpha", "pass"), ("Beta", "slip")):
+        _run(vault, "record", note, "--result", "pass", capsys=capsys, date=day(0))
+        _run(vault, "record", note, "--result", second, capsys=capsys, date=day(1))
+        _, out = _run(vault, "record", note, "--result", "pass", capsys=capsys, date=day(35))
+        assert out["after"]["review_interval"] == (21 if note == "Alpha" else 3)
+
+
+def test_a_late_pass_marked_unsure_earns_nothing(vault, capsys):
+    for n in (0, 1):
+        _run(vault, "record", "Alpha", "--result", "pass", capsys=capsys, date=day(n))
+    _, out = _run(vault, "record", "Alpha", "--result", "pass", "--confidence", "2", capsys=capsys, date=day(35))
+    assert out["after"]["review_interval"] == 3

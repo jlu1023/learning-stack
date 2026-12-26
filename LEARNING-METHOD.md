@@ -6,7 +6,7 @@ How the plugin teaches, and why. The full rules Claude follows are in `plugin/sk
 
 The loop is **Eero Alvar's**, from his video [How I Use AI to Learn Things](https://youtu.be/kzcI5F4tGiU) (14 August 2026), as implemented in the MIT-licensed [Alvarmethod](https://github.com/vasanthsreeram/Alvarmethod) skills (see THIRD-PARTY.md):
 
-1. **Probe** for the edge of what you know. Each prerequisite chain of the target is bracketed between a floor (what you reliably get right) and a ceiling (what you miss): the probe opens near the top, jumps up after a confident, reasoned answer and narrows in after a miss, and ends with one `Edge:` line per chain.
+1. **Probe** for the edge of what you know. Each prerequisite chain of the target is bracketed between a floor (what you reliably get right) and a ceiling (what you miss): the probe opens near the top, jumps up after a reasoned answer and narrows in after a miss, and ends with one `Edge:` line per chain.
 2. **Plan** a small prerequisite graph for the gaps: at most three separate notes per session, or one or two **arcs** (linked notes that form one line of reasoning, taught together with a prediction at each joint and locked in together, each note still recorded on its own question).
 3. **Teach one node** (or one arc), one idea per turn, then hand the turn back.
 4. **Lock in** with three quick recall questions: the statement, plus two of what breaks without a hypothesis, when to use it, and the proof's key idea. Advance only on a pass; on a fail, re-teach smaller or teach the missing prerequisite first.
@@ -35,7 +35,7 @@ This plugin adds a vault underneath it: every node is one of your own notes, the
 | **Prediction first** | Each teaching step opens with your prediction of the next move, even one you cannot finish. | An unsuccessful attempt to retrieve an answer, followed by the answer, improves later recall compared with simply studying it (Kornell, Hays and Bjork, 2009). |
 | **Varied cues** | Reviews dress each question in a different cue class (new notation, a new setting, the conclusion given and the premises asked, the near-miss twin, a step in a bigger problem), never the same one twice running; each question's cue class is logged, and `stats` shows the pass rate per class. | Recall depends on how closely the cue matches how the idea was learned (Tulving and Thomson, 1973), so an idea practised only in the lecture's wording tends to come to mind only in that wording. |
 | **Diagnostic distractors** | Every wrong option in a multiple-choice question is the answer a specific wrong picture gives, so a miss says which picture you hold. | Concept inventories built from common wrong answers reveal which misconception a student holds (Hestenes, Wells and Swackhamer, 1992). |
-| **Calibration** | Confidence in three bands (low, mid, high) before every verdict; confident misses are flagged, and a low-confidence pass does not move the schedule on. | Knowing what you do not know is what makes study time go to the right places (Dunlosky and others, 2013, review). |
+| **Calibration** | You put a `?` on any answer you are unsure of; a right answer with one does not move the schedule on. There is no rating to give for every question: it is easy to settle on the top mark, and then it says nothing. | Knowing what you do not know is what makes study time go to the right places (Dunlosky and others, 2013, review). |
 
 ## The spacing ladder
 
@@ -43,13 +43,15 @@ Each note carries a `mastery` level and a `review` date, written only by the eng
 
 - `unseen` becomes `learning` on your first lock-in pass.
 - `learning` becomes `secure` on a pass at least 3 days later.
-- `secure` becomes `mastered` on a pass at least 21 days after that.
+- `secure` becomes `mastered` on a **teach-back** at least 21 days after that: you explain it in plain words, from memory, as to a friend. It is optional, and secure is enough for most ideas.
 - Each pass moves the next review one rung up: 1, 3, 7, 21, then 60 days.
 - Any fail resets the interval to 1 day. One fail keeps the level, so a bad day costs only an early review; a second fail in a row drops one level.
-- Confidence shapes a pass: a pass at low confidence keeps the rung and the level (a guess is not evidence), and one at high confidence moves up two rungs.
+- A pass you marked `?` keeps the rung and the level (a guess is not evidence).
+- A **slip** (right idea, one small piece wrong) keeps the level, and the next day's review asks for that piece only. The same slip repeated counts as one fail in total, so slips alone never drop a level.
+- A late pass on an easy idea (two clean passes in a row before it) earns the wait: remembered after 30 days, it is due in 21, not 3. Harder ideas climb one rung at a time.
 - With an exam date in the Timetable, a review that would land in the last two days before the exam is pulled into the week before it.
 
-The rungs are a practical schedule, not an optimum: the best gap depends on how long you need to remember something (Cepeda and others, 2008, found it grows with the retention interval). If you want a different ladder, change `LADDER` in `plugin/engine/vault_learning/state.py`. Every attempt is logged, and `stats` shows the pass rate of scheduled reviews at each gap: 85 to 90% is the target, under 80 means the gap is too long, over 95 that it could be longer.
+The rungs are a practical schedule, not an optimum: the best gap depends on how long you need to remember something (Cepeda and others, 2008, found it grows with the retention interval). If you want a different ladder, change `LADDER` in `plugin/engine/vault_learning/state.py`. Every attempt is logged, and `stats` shows the pass rate of scheduled reviews by the days that really passed: 85 to 90% is the target, under 80 means the gap is too long, over 95 that it could be longer.
 
 ## Choosing reviews
 
@@ -62,13 +64,19 @@ The schedule decides what is due; the tutor decides what goes into a batch:
 
 ## The fast pass
 
-When time is short, `/learn:teach <course> fast` trades depth for speed without skipping anything: a ten-minute overview from the unit's primer, then one exam-style question per idea in a single batch, and teaching only for what you miss or are unsure of. Once you have the idea and the set-up is right, routine working (solving linear equations, long arithmetic) is left out; a calculation is still worked when the exam marks it and you have not done one like it, or when its number is needed. Each course can list what keeps full depth even here, such as bookwork proofs. Spacing, levels and reviews are unchanged, and ideas learnt this way are marked so the second pass starts from the deeper rungs. Typing `fast` or `full` switches mid-session.
+When time is short, `/learn:teach <course> fast` trades depth for speed without skipping anything: a ten-minute recap of every idea in the topic, then one exam-style question per idea in a single batch, and teaching only for what you miss or are unsure of. Once you have the idea and the set-up is right, routine working (solving linear equations, long arithmetic) is left out; a calculation is still worked when the exam marks it and you have not done one like it, or when its number is needed. Each course can list what keeps full depth even here, such as bookwork proofs. Spacing, levels and reviews are unchanged, and ideas learnt this way are marked so the second pass starts from the deeper rungs. Typing `fast` or `full` switches mid-session.
 
 ## The concept grill and mock exams
 
 The last stage of every course's roadmap is a **concept grill** (`/learn:quiz <course> grill`): a rapid pass over the whole course on concepts only, definitions with every hypothesis, when to use which, true or false with a reason, telling look-alikes apart. Interleaved practice of this kind trains discrimination between similar ideas (Rohrer and Taylor, 2007).
 
 When ordinary questions have become too easy, a **mock exam** (`/learn:quiz <course> mock`) poses long, multi-part questions in the exam's style, each joining several topics, from a bank the tutor builds only when you ask (`mock build`), solved and checked before they are saved.
+
+## Method drills and slip sheets
+
+A **method drill** (`/learn:quiz <course> which`) gives short problems and asks only for the method, the condition it needs and the first line. Choosing the method is a skill of its own, and this practises it without the calculation. It works once you have several methods to choose between, beside timed questions rather than instead of them.
+
+A **slip sheet** (`/learn:quiz <course> slips`) is one page per exam of the mistakes you actually repeat, each with its fix, kept up to date from your Error Log.
 
 ## The proof track
 

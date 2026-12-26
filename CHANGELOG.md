@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.9.0
+
+Teaching rules
+- Slips are separate from fails. When the idea and the method are right and one small piece is wrong, the note keeps its level and the next day's review asks for that piece only. The same slip repeated counts as one fail in total, so slips alone never drop a level.
+- Confidence ratings are gone. Put a `?` on any answer you are unsure of: right with a `?` keeps its place and comes back; everything else is an ordinary pass. A 5 no longer climbs two rungs.
+- `mastered` now needs a teach-back: a short explanation in plain words, from memory. It is optional and rarely prompted, since secure is enough for most ideas. Notes that are already mastered stay so.
+- New: `/learn:quiz <course> which`, a method drill (method, condition, first line, no working), and `/learn:quiz <course> slips`, a one-page sheet of the mistakes you repeat.
+- The fast pass opens with a recap of every idea in the topic before its questions.
+- No probe on a lecture you have not studied, reviews of 10 questions that each cover two or more notes where they meet, and only the tab's own course in a study app course tab.
+
+Engine
+- `record --result slip`, with `--repeat` and `--piece`; `record --teach-back`; `teach_back` on each `due` item.
+- A late pass on an easy note (two clean passes in a row before it) earns the days really waited: remembered after 30 days, it is due in 21, not 3.
+- `stats`: `retention_by_gap` groups reviews by the days that really passed. It used the ladder rung, so a 1-day review done a month late counted as a 1-day gap and made short gaps look worse than they are. The old grouping is kept as `pass_rate_by_rung`, without a verdict.
+
 ## 1.8.0
 
 Teaching rules

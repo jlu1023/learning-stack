@@ -26,7 +26,8 @@ def test_secure_to_mastered_needs_21_days_after_secure():
     s = State("secure", D, D, D, 7)
     s = apply_result(s, True, day(7))                  # routine review, 7 days: stays secure
     assert s.mastery == "secure" and s.mastery_since == D and s.review_interval == 21
-    s = apply_result(s, True, day(28))
+    assert apply_result(s, True, day(28)).mastery == "secure"       # an ordinary pass never masters
+    s = apply_result(s, True, day(28), teach_back=True)
     assert s.mastery == "mastered" and s.review_interval == 60
 
 
@@ -67,3 +68,24 @@ def test_state_parsing_is_lenient():
     s = State.from_mapping({"mastery": "Secure", "review": "2025-10-06T10:00", "review_interval": "7"})
     assert s.mastery == "secure" and s.review == dt.date(2025, 10, 6) and s.review_interval == 7
     assert State.from_mapping({}).mastery == "unseen"
+
+
+def test_slip_keeps_level_rung_and_streak_and_comes_back_tomorrow():
+    from vault_learning.state import apply_slip
+    n = apply_slip(State("secure", D, D, D, 7, 1), day(7))
+    assert (n.mastery, n.mastery_since, n.review_interval, n.fail_streak) == ("secure", D, 7, 1)
+    assert n.last_quizzed == day(7) and n.review == day(8)
+    assert apply_slip(State(), D).mastery == "learning"
+
+
+def test_repeated_slips_count_as_one_fail_and_never_drop_a_level():
+    from vault_learning.state import apply_slip
+    s = State("secure", D, D, D, 7, 0)
+    for k in range(1, 6):
+        s = apply_slip(s, day(k), repeat=True)
+    assert (s.mastery, s.fail_streak, s.review_interval) == ("secure", 1, 1)
+    assert apply_result(s, False, day(6)).mastery == "learning"      # with one real fail on top
+
+
+def test_teach_back_before_21_days_does_not_master():
+    assert apply_result(State("secure", D, D, D, 7), True, day(10), teach_back=True).mastery == "secure"

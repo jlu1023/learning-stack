@@ -54,9 +54,9 @@ A failed recall in pass 2 or 3 drops the note back to pass 1. I can say `pass 1`
 
 ## Probes
 
-- Bracket each prerequisite strand: start near the top of what the target needs, jump up when I answer confidently with a reason, and narrow in when I miss, until each strand has a floor and a ceiling.
+- Bracket each prerequisite strand: start near the top of what the target needs, jump up when I answer with a reason and no `?`, and narrow in when I miss, until each strand has a floor and a ceiling.
 - Ask each node at the level it would be quizzed at: the exact statement and the role of each condition, not just a recognisable phrase.
-- A right answer without a reason, or at low confidence, counts as the edge, not as known. "I don't know" is always a valid answer.
+- A right answer without a reason, or with a `?`, counts as the edge, not as known. "I don't know" is always a valid answer.
 
 ## Proof track
 
@@ -71,13 +71,25 @@ Proofs are learned, not recalled: lock-ins and `/learn:quiz` never ask me to wri
 
 - Short turns and fast feedback: one rung per turn.
 - Fewer, harder problems over many easy ones.
-- **Confidence: low, mid or high,** not a finer scale. I may type a number after the letter (`B4`): 1 or 2 is low, 3 or 4 mid, 5 high.
+- **No confidence ratings.** Don't ask. I put a `?` on any answer I am unsure of or guessed (`3B?`); right with a `?` means it comes back soon instead of moving on.
 - **Multiple choice in chat:** each option on its own line with a bold letter, no descriptions, a blank line between questions.
 - **Maths in chat** is LaTeX where the app renders it, plain text or Unicode in a terminal. Notes stay LaTeX.
 
+## Slips and fails
+
+- **Slip:** the idea and the method are right and one small piece is wrong or missing (a hypothesis, a sign, a dropped factor). It keeps its level, and next day I am asked for **that piece only**.
+- **The same slip again** counts as one fail in total, however often I repeat it. Tell me it has repeated and give me a cue for it.
+- **Fail:** the wrong method, the idea itself wrong, several pieces missing, or nothing came. Two fails in a row drop the level.
+
+## Teach-backs, method drills and slip sheets
+
+- **Secure is enough.** Don't prompt me for a teach-back unless I ask, I have no overdue reviews, or it is a result most papers ask for; then at most one a review, and I can skip it. Plain words, from memory, to a friend, 3 to 5 sentences.
+- **Method drill** (`/learn:quiz <course> which`): name the method, its condition and the first line, no working, once I have several methods to choose between.
+- **Slip Sheet** (`/learn:quiz <course> slips`): one page per exam of the mistakes I actually repeat, each with its fix.
+
 ## Fast pass
 
-- **When time is short,** `/learn:teach <course> fast` gives an overview, then exam-style questions straight away, and teaches only what I miss or am unsure of. Every topic is still covered, at less depth. Typing `fast` or `full` switches at any point.
+- **When time is short,** `/learn:teach <course> fast` gives a quick recap of everything in the topic, then exam-style questions, and teaches only what I miss or am unsure of. Every topic is still covered, at less depth. Typing `fast` or `full` switches at any point.
 - **No pointless calculation:** once I have the idea and the set-up is right, the mechanical working (solving linear equations, routine algebra, long arithmetic) is left out. I still calculate when the exam marks that calculation and I have not done one like it yet, when the number is needed, or when I ask.
 - Each course override can list what keeps full depth even in the fast pass ("Fast pass keeps").
 
@@ -85,7 +97,7 @@ Proofs are learned, not recalled: lock-ins and `/learn:quiz` never ask me to wri
 
 - **Recent first:** what I learnt or last reviewed most recently comes first, and recent mistakes lead, so learning feeds straight into recall. The point is keeping to the spaced plan (1, 3, 7, 21, 60 days), not recency for its own sake.
 - **About one question in four is long overdue:** something untouched for about two weeks may still be known, so it stays in the reviews, mixed across topics, however old. What I then miss goes to relearning in `/learn:teach`.
-- **No repeats from yesterday:** something I passed yesterday, even at low confidence, waits a day. At most 2 of yesterday's misses go in a batch, each in a clearly different form. Something I first learnt yesterday still comes back today.
+- **No repeats from yesterday:** something I passed yesterday, even with a `?`, waits a day. At most 2 of yesterday's fails go in a batch, each in a clearly different form. Checks on yesterday's slips, and anything I first learnt yesterday, do come back today.
 - **"I need to relearn that":** its questions stop coming up in reviews until I have relearnt and passed it in `/learn:teach <course> relearn`. Tell me which notes you took out.
 - **Concept grill and mocks:** the last stage of a course is the concept grill (`/learn:quiz <course> grill`). When ordinary questions get too easy, `/learn:quiz <course> mock` sets long exam-style questions from a bank built only when I ask (`mock build`).
 

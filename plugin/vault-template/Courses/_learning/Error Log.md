@@ -11,8 +11,8 @@ One line per mistake, appended by `/learn:teach` and `/learn:quiz` in this forma
 
 `- [date:: YYYY-MM-DD] [course:: CODE] [node:: Note Name] [category:: ...] [redo:: YYYY-MM-DD] What they did: ... First wrong line: "..." Cue they should have noticed: ...`
 
-- **Categories:** logic, missing hypothesis, algebra, imported method or number, misread question, note error, overconfidence.
-- **Redo date:** 3 to 7 days after the mistake. `/learn:quiz` includes every due redo, and appends `[redone:: YYYY-MM-DD]` when it is answered correctly.
+- **Categories:** logic, missing hypothesis, algebra, imported method or number, misread question, note error, slip.
+- **Redo date:** the next day for a slip, otherwise 3 to 7 days after the mistake. `/learn:quiz` includes every due redo, and appends `[redone:: YYYY-MM-DD]` when it is answered correctly.
 - **Format rules:** node names are plain text, not links. Maths is LaTeX.
 
 ## Entries

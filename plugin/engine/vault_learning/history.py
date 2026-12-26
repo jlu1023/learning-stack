@@ -4,8 +4,11 @@ Every `record` appends one row to `Courses/_learning/record-log.csv` (append
 only: a data row is never rewritten). `stats` reads it back:
 
 - retention by gap: scheduled reviews only (the node was due on the day),
-  grouped by the ladder rung they were on. The target is 85 to 90 percent;
-  below 80 the gap is too long, above 95 it could be longer.
+  grouped by the days that really passed since the last attempt. The target is
+  85 to 90 percent; below 80 the gap is too long, above 95 it could be longer.
+  `pass_rate_by_rung` groups by the ladder rung instead and gives no verdict: a
+  1-day review done a month late still counts there as a 1-day one.
+- slips and one-piece checks (source `piece`) are left out of the rates.
 - by course, calibration (pass rate per confidence), pass rate per cue class
   and proofs by stage.
 
@@ -75,10 +78,28 @@ def last_results(rows: list[dict]) -> dict[str, str]:
     return {r["note"]: r["result"] for r in rows if r.get("kind") == "node"}
 
 
+def easy(rows: list[dict], course: str, note: str) -> bool:
+    """True when the note's last two logged attempts were both clean passes: no slip, no
+    `?` (confidence 1 or 2) and not a one-piece check. A late pass then earns the wait."""
+    last = [r for r in rows if r.get("kind") == "node" and r.get("note") == note
+            and (r.get("course") or "") == course][-2:]
+    return len(last) == 2 and all(r.get("result") == "pass" and r.get("confidence") not in ("1", "2")
+                                  and r.get("source") != "piece" for r in last)
+
+
 def _rate(rows: list[dict]) -> dict:
-    n = len(rows)
+    """Pass rate over passes and fails; slips are counted apart and left out of it."""
+    slips = sum(r["result"] == "slip" for r in rows)
+    n = len(rows) - slips
     p = sum(r["result"] == "pass" for r in rows)
-    return {"n": n, "passed": p, "rate": round(p / n, 3) if n else None}
+    out = {"n": n, "passed": p, "rate": round(p / n, 3) if n else None}
+    if slips:
+        out["slips"] = slips
+    return out
+
+
+GAPS = [(0, 2, "1-2d"), (3, 5, "3-5d"), (6, 10, "6-10d"), (11, 20, "11-20d"),
+        (21, 35, "21-35d"), (36, 10 ** 6, "36d+")]     # days that really passed
 
 
 def _verdict(r: dict) -> str:
@@ -98,6 +119,13 @@ def _rung(r: dict) -> int | None:
         return None
 
 
+def _gap(r: dict) -> int | None:
+    try:
+        return int(r.get("gap_days") or "")
+    except ValueError:
+        return None
+
+
 def stats(v: Vault, which: str | None, since: dt.date | None) -> dict:
     rows = read_log(v)
     mixed = which in (None, "mixed", "all")
@@ -106,11 +134,17 @@ def stats(v: Vault, which: str | None, since: dt.date | None) -> dict:
     if since:
         rows = [r for r in rows if (r.get("date") or "") >= since.isoformat()]
     nodes = [r for r in rows if r.get("kind") == "node"]
+    nodes = [r for r in nodes if r.get("source") != "piece"]
     reviews = [r for r in nodes if r.get("was_due") == "1"]
     by_gap = {}
+    for lo, hi, label in GAPS:
+        rr = _rate([r for r in reviews if _gap(r) is not None and lo <= _gap(r) <= hi])
+        if rr["n"] or rr.get("slips"):
+            by_gap[label] = {**rr, "verdict": _verdict(rr)}
+    by_rung = {}
     for rung in sorted({_rung(r) for r in reviews} - {None}):
         rr = _rate([r for r in reviews if _rung(r) == rung])
-        by_gap[f"{rung}d"] = {**rr, "verdict": _verdict(rr)}
+        by_rung[f"{rung}d"] = rr
     by_course = {c: _rate([r for r in reviews if r.get("course") == c])
                  for c in sorted({r.get("course") or "" for r in reviews})}
     calibration = {c: _rate([r for r in nodes if r.get("confidence") == c])
@@ -123,7 +157,9 @@ def stats(v: Vault, which: str | None, since: dt.date | None) -> dict:
     dates = sorted(r.get("date") or "" for r in rows)
     return {"course": "mixed" if mixed else which, "attempts": len(rows),
             "first": dates[0] if dates else None, "last": dates[-1] if dates else None,
-            "reviews": _rate(reviews), "retention_by_gap": by_gap, "reviews_by_course": by_course,
+            "reviews": _rate(reviews), "retention_by_gap": by_gap, "pass_rate_by_rung": by_rung,
+            "reviews_by_course": by_course,
             "calibration_by_confidence": calibration, "by_cue": by_cue, "proofs_by_stage": by_stage,
             "target": "85 to 90% at every gap",
-            "note": "retention counts scheduled reviews only; probes, lock-ins and early reviews are in attempts"}
+            "note": "retention counts scheduled reviews only, by the days that really passed; slips and one-piece "
+                    "checks are left out of the rates; probes, lock-ins and early reviews are in attempts"}

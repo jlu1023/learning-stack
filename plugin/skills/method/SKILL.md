@@ -33,16 +33,16 @@ python3 "${CLAUDE_PLUGIN_ROOT}/engine/vl.py" <command> ...
 
 On Windows use `py -3`; if a form fails, try `python3`, `python`, `py -3` and keep the one that works. Every command prints JSON; an expected failure is a JSON `error`, exit code 2. Global options (`--vault`, `--state-dir`, `--date YYYY-MM-DD`) go before the command.
 
-- `graph <COURSE>`: nodes in suggested order, with `prereqs`, `external_prereqs`, `dependents`, `proofs`, `examples`, `lecture`, `unit`, `state`, `last_result` (the newest recorded pass or fail) and `on_request` (the node's module MOC has `on_request: true`: studied only when the learner asks).
+- `graph <COURSE>`: nodes in suggested order, with `prereqs`, `external_prereqs`, `dependents`, `proofs`, `examples`, `lecture`, `unit`, `state`, `last_result` (the newest recorded pass, fail or slip) and `on_request` (the node's module MOC has `on_request: true`: studied only when the learner asks).
 - `next <COURSE>`: the next node to teach (never a proof, never a node in an on-request module).
 - `due mixed|<COURSE> [--order urgent|recent] [--limit N] [--stale K]`: due reviews and due Error Log redos. Each review carries `last_result`, `last_cue`, its newest `held_as` line (Logging, Learner Model) and `stale` (untouched 14 days or more and late by at least one full interval); each redo carries `stale` (logged 14 or more days ago). `--order recent` puts fresh items first, most recently quizzed first, then the stale ones, and redos newest first. With `--stale K`, `--limit` counts fresh items only and up to K stale ones follow, spread across courses and units. Also `stale_by_course`, `relearn` (notes on the relearn list, left out with their redos) and `exams` (upcoming exams, `revision: true` within 21 days). Never lists proofs.
 - `relearn add|drop "<Note>" ... | list [<COURSE>|mixed]`: the relearn list (Choosing reviews). `due`, its redos and `grill` leave listed notes out until a recorded pass takes them off (`record` then prints `relearnt`).
 - `show "<Note>"`: one note's learner state (`proof_state` too for a proof), its last three cues (`last_cues`) and its two newest `held_as` lines.
-- `record "<Note>" --result pass|fail [--confidence 2|3|5] [--cue <class>]`: **the only way learner state is written** (never hand-edit `mastery`, `review`, the other state fields or any `proof_` field). Always pass the learner's confidence band (Questions) and, for a node question, its cue class (Varying the cue). It writes frontmatter, or `progress.md` for a `human_authored: true` note, never bumps `updated:`, and appends a row to `record-log.csv`.
+- `record "<Note>" --result pass|fail|slip [--piece|--repeat|--teach-back] [--confidence 2] [--cue <class>]`: **the only way learner state is written** (never hand-edit `mastery`, `review`, the other state fields or any `proof_` field). `slip`, `--repeat` and `--piece` are for small errors (Marking, Slips and fails), `--teach-back` is the only way to `mastered` (Teach-back), and none of them is for proofs. Give `--confidence 2` only for an answer marked `?` (Questions), otherwise leave it out, and for a node question pass its cue class (Varying the cue). It writes frontmatter, or `progress.md` for a `human_authored: true` note, never bumps `updated:`, and appends a row to `record-log.csv`.
 - `record "<Proof - X>" --result pass|fail --stage N`: a proof attempt at scaffold stage N (1 to 4), written to the proof's own state, not its theorem's. `--stage` is required for a proof, refused otherwise.
 - `proofs [<COURSE>|mixed] [--limit N]`: due proofs (most overdue first), then new ones whose theorem is at least `learning` (tested units first), with `proof_stage`, `unit` and `unit_tested`.
 - `grill <COURSE>|mixed [--limit N]`: the Concept grill's nodes (at `learning` or above), weakest first and interleaved across modules, whatever their due date.
-- `stats [<COURSE>|mixed] [--since YYYY-MM-DD]`: from `record-log.csv`, the pass rate of scheduled reviews by gap, by course, by confidence and by cue class, and proofs by stage. Read-only.
+- `stats [<COURSE>|mixed] [--since YYYY-MM-DD]`: from `record-log.csv`, the pass rate of scheduled reviews by gap (the days that really passed), by course, by confidence and by cue class, and proofs by stage. Read-only.
 - `anki push [<COURSE>|mixed] | anki pull`: optional phone reviews through Anki (SETUP.md, Optional extras); only when the learner has set it up.
 - `roadmap <COURSE|all>`: regenerate the roadmap and its mastery colours.
 - `unit <COURSE> all|next|<N>`: teaching units (lectures, weeks or modules) with primer and `started`; `<N>` adds `node_list` with levels, neighbouring units and cross-course links.
@@ -91,10 +91,11 @@ The **week ahead** is a one-screen overview of the coming week (from the coming 
 Before teaching, find exactly where the learner's understanding ends on everything the target depends on. The plan is built from this map, so it must be precise.
 
 - **Strands come from the graph.** Each prerequisite chain of the target (`prereqs`, then `external_prereqs` for earlier courses) is a strand. Recorded state is the starting map: nodes at `secure` or above count as known and are not probed, and `held_as` lines (`show`) say how the learner holds a node and where it was shaky.
-- **Bracket each strand** between a floor (something they reliably get right) and a ceiling (something they get wrong or do not know), one question at a time, each chosen from the last answer's verdict, confidence and reasoning together:
+- **Only what they have met.** No probe on a lecture the learner has not studied, and no question that leans on one: teach it straight away, defining any term from another unlearnt lecture.
+- **Bracket each strand** between a floor (something they reliably get right) and a ceiling (something they get wrong or do not know), one question at a time, each chosen from the last answer's verdict and reasoning together:
   - Enter near the top: open at the hardest thing the target needs, not the basics. A miss walks down.
-  - Right, with a reason, at mid or high confidence: jump up sharply, skipping a level or two of the chain.
-  - Right but hesitant (low confidence, or no reason): fragile. Ask "why" once, then step up gently.
+  - Right, with a reason and no `?`: jump up sharply, skipping a level or two of the chain.
+  - Right but hesitant (marked `?`, or no reason): fragile. Ask "why" once, then step up gently.
   - Wrong: the ceiling drops; narrow in around it. One miss cannot tell a slip from a gap from a misconception, so ask one more question around it, and dig further if it looks like a misconception.
   - Strands inform each other: never open a strand below what another has already shown. A strand that has never broken is not finished.
 - **No filler.** Every question moves a floor or a ceiling. Never re-ask what an answer already showed, never go below a floor already set.
@@ -127,7 +128,8 @@ Before teaching, find exactly where the learner's understanding ends on everythi
 ## Questions
 
 - **Multiple choice:** in a terminal, through `AskUserQuestion` (1 to 4 questions per call, 2 to 4 options). Where `AskUserQuestion` does not exist (Study Desk), in chat: each option on its own line with a bold letter (**A.**, **B.**, ...), as a tight list, a blank line between questions and no horizontal rules. Either way, no option descriptions (they can give hints), and "I don't know" where it fits.
-- **Confidence is three bands, low, mid or high,** asked with the answer: a second question in the same `AskUserQuestion` call, or in the same chat message. A finer scale invites false precision. A number typed after the letter (`B4`) reads 1 or 2 as low, 3 or 4 as mid, 5 as high. In a batch answered in one block, one confidence for the block, with the hard ones flagged as low. Pass it to `record --confidence`: low = 2, mid = 3, high = 5 (Spacing). A wrong answer at high confidence is flagged as **overconfidence** and logged.
+- **No confidence ratings.** It is easy to give the top mark every time, and one number for a batch says nothing about its parts, so never ask for one. Tell them once to put a `?` on any answer they are unsure of or guessed; a hedge in words ("not sure", "I think") counts as one. Right with a `?` is recorded `--confidence 2` (the node stays where it is and comes back); right without one is an ordinary pass. If a number is typed anyway (`B2`), 1 or 2 is a `?` and the rest is ignored.
+- **Self-contained.** Questions sharing a set-up are lettered parts of one number, each on its own line; a new number never relies on an earlier one. The right option sits in a random place and is not usually the longest.
 - **Free response** for proofs, derivations and "state precisely".
 - **Chat maths follows the front end.** Where it renders LaTeX (Study Desk renders KaTeX), write `$...$` inline and `$$...$$` for display, with integrals and sums written normally (`$\int_0^\infty f(t)\,dt$`, `$\sum_{k=1}^n k^2$`). In a terminal, which cannot render LaTeX, use plain text or Unicode (`P(A ∪ B) ≤ P(A) + P(B)`, `Σ 1/n²`, `for all ε > 0`). The vault stays LaTeX either way.
 - **Distractors name a wrong picture.** Each wrong option is the answer the learner would give under one specific wrong model (a dropped hypothesis, the look-alike result, the reversed inequality, the method from a similar-looking setup), so a miss shows which picture they hold. No filler options.
@@ -154,33 +156,41 @@ Before teaching, find exactly where the learner's understanding ends on everythi
 
 ## Marking
 
-**Recall stage: just the answer.** While a node is `unseen` or `learning`, a wrong answer gets the right answer in one line, a `fail`, and the next question: no "why", no sorting, no Error Log entry, no retest. A right answer counts as given.
+**Recall stage: just the answer.** While a node is `unseen` or `learning`, a wrong answer gets the right answer in one line, a `slip` or a `fail` (Slips and fails, below), and the next question: no "why", no further sorting, no retest, and an Error Log line only for a slip, since the next check needs its piece. A right answer counts as given.
 
 **From `secure` up, and in unit tests and finals:**
 
-- **Credit only what was said.** A right answer with no reason: ask for it once. A right answer at low confidence passes, noted as fragile (recorded at low confidence, so its rung and level stay put).
+- **Credit only what was said.** A right answer with no reason: ask for it once. A right answer marked `?` passes, noted as fragile (recorded at confidence 2, so its rung and level stay put).
 - **Sort each miss** (on a wrong answer with no reasoning, first ask once "what was your thinking?"):
-  - **slip** (right idea, run wrong): pointed out, not logged;
+  - **slip** (right idea, one small piece wrong): recorded and logged as Slips and fails says;
   - **blank** (nothing came to mind): not logged, the `fail` brings it back;
   - **wrong tool** (a look-alike idea won): logged as `imported method or number`, and the next question on it is a near-miss twin;
   - **misconception** (the idea itself is wrong): logged as `logic` or `missing hypothesis`.
 - **Retest** each wrong-tool and misconception miss once before the close, with fresh numbers and wording; note it, do not `record` it.
 - **One push-back per node,** after a right answer, on substance only ("does that still hold if ...?"). A sound defence stands.
 
-**Lenient marking, always.** Slips that do not change the meaning (wording, notation, `<` for `≤` where the note allows either, an arithmetic slip in right working) are pointed out once, never failed, logged or re-taught; a recurring one goes into the Learner Profile. A missing or wrong hypothesis, quantifiers out of order, or a wrong method still fails.
+**Lenient marking, always.** Slips that do not change the meaning (wording, notation, `<` for `≤` where the note allows either, an arithmetic or copying error in right working) are pointed out once and the answer still passes, unlogged; a recurring one goes into the Learner Profile. When the wrong piece belongs to the result being tested (a hypothesis, the sign or factor in the rule itself), it is a slip, below.
+
+**Slips and fails.** A small error must not send a whole node back.
+
+- **Slip:** the idea and the method are right and exactly one small piece is wrong or missing (one hypothesis, a sign, a dropped factor, a limit not converted, a given misread). `record --result slip`, name the piece in one line, and append an Error Log line for it (`category` `slip`, `redo` the next day). The node keeps its level.
+- **The next check asks that piece only,** quickly ("state every hypothesis of X"). It settles both the due node and its redo line: a pass is `record --result pass --piece` (one rung up, no new level) and closes the line with `[redone::]`. Put the day's checks together as the lettered parts of one question.
+- **The same piece again** is `record --result slip --repeat`. However often it repeats it counts as **one fail in total**, so slips alone never drop a level. Say it has repeated and give a cue for it instead of re-teaching the node.
+- **Fail:** the wrong method or tool, the idea itself wrong, quantifiers in the wrong order, two or more pieces wrong, or nothing came. Two fails in a row drop the level.
+- A slip does not go to relearning. In a unit test or mock it still loses the marks it would lose in the exam.
 
 ## Lock-in
 
 **After each node: 3 quick recall questions** (an arc gets one combined lock-in, at least one question per node, each node recorded on its own question and only a missed node retried): the statement with every hypothesis and the quantifiers in order, plus two of: what breaks without a hypothesis (or a counterexample); when to use it, or a near-miss twin (Boole's inequality beside inclusion-exclusion); for a theorem, the proof's key idea or its chain (which premises, which move) in one line. **No proofs and no worked problems** in a lock-in: proofs go on the proof track, problems into passes 2 and 3 and the unit test.
 
-**Pass:** the statement right and at least one of the other two. Then `record` a pass and advance.
+**Pass:** the statement right and at least one of the other two. Then `record` a pass and advance. One small piece missing with the rest right: name it, have them restate that piece, then `record` the pass.
 
 **Fail:** re-teach a smaller step and retry once; if a prerequisite is the cause (`prereqs`, `external_prereqs`), teach and lock in that first. If the retry fails, `record` a fail and move on: it returns tomorrow.
 
 **Probes record: the expanding edge of knowledge is the record.** Probe and primer-check answers are recorded with `record`:
 
-- right, with a reason, at mid or high confidence: `pass` (an `unseen` node becomes `learning` untaught; a learned node counts as a review);
-- right with no reason, or at low confidence: the edge, not recorded; it gets taught;
+- right, with a reason and no `?`: `pass` (an `unseen` node becomes `learning` untaught; a learned node counts as a review);
+- right with no reason, or marked `?`: the edge, not recorded; it gets taught;
 - wrong or "I don't know" at `learning` or above: `fail` (a retention miss);
 - wrong or "I don't know" on an `unseen` node: nothing, since a fail would put an untaught node into review.
 
@@ -190,9 +200,9 @@ Ask probes at the level the node would be quizzed at, so a pass is not flatterin
 
 A second way to teach new material, for when time is short. `/learn:teach <COURSE> fast [target]` starts it; typing `fast` or `full` at any point switches mode from the next node, and the session file's `mode:` keeps it for `resume`. The full method above stays the default. The fast pass still covers every topic, at less depth; nothing is skipped.
 
-1. **Overview, about 10 minutes.** The unit's primer (Primers and the week ahead) as the big picture: what the unit is for, its key results, and what each is used for. Show the saved primer; if there is none, write it first as usual. No prerequisite check.
-2. **Straight to questions.** One exam-style question per node, or one per cluster of similar nodes, at the level the Exam Profile says is asked (or the notes' own level if there is none), in one batch: one list, answered in one block, one confidence for the group. No probe and no prediction turns.
-3. **Teach only what they get wrong.** A reasoned pass at mid or high confidence is a lock-in pass: record it, no teaching. A miss, an unreasoned answer, or low confidence: a short teach of that node only (motivate it in a sentence, give the chain, then the statement from the note), grouped into arcs where the nodes link.
+1. **Recap first, about 10 minutes.** Open with the unit's primer in a few lines (the saved one; if there is none, write it as usual), then go through every node: its statement or formula, one small worked number where there is one, a line of why, and what it links to that they already hold. No prerequisite check.
+2. **Then the questions.** One exam-style question per node, or one per cluster of similar nodes, at the level the Exam Profile says is asked (or the notes' own level if there is none), in one batch: one list, answered in one block, `?` on the unsure ones. No probe and no prediction turns.
+3. **Teach only what they get wrong.** A reasoned pass with no `?` is a lock-in pass: record it, no teaching. A miss, an unreasoned answer, or a `?`: a short teach of that node only (motivate it in a sentence, give the chain, then the statement from the note), grouped into arcs where the nodes link.
 4. **No grinding once the concept is there.** When the learner has the idea and the set-up is right, stop: the set-up line and the named steps are the answer. Leave out mechanical work (solving linear equations, routine algebra, long arithmetic, a second integral of the same kind). Work a calculation through only when that calculation is itself what the exam marks and the learner has not yet done one of its kind, when the number is needed for the next step or for an interpretation, or when they ask.
 5. **One lock-in per group,** with at least one question per node, each node recorded on its own (Lock-in pass and fail rules unchanged). A node that fails the retry is recorded as a fail and comes back tomorrow, as usual.
 6. **Full depth for the course's must-keep list** (Teaching Style, the course's override, "Fast pass keeps"): those nodes get the full ladder even in the fast pass. If a course has no list, keep full depth for the bookwork proofs and the topics its Exam Profile shows in most papers.
@@ -205,22 +215,33 @@ A second way to teach new material, for when time is short. `/learn:teach <COURS
 
 - One question per node, at most 5: failed nodes first, then longest since `last_quizzed`. No topic labels.
 - One integrative problem needing two or more of the unit's ideas.
-- One teach-back: the learner explains a central result as to a classmate, with why each hypothesis is there. Marked on substance: a missing hypothesis or a wrong reason fails it.
-- Confidence with each answer, verdict after, no re-teaching; marking as from `secure` up. `record` each node; the integrative problem and teach-back count for every node they genuinely test.
+- Verdict after each answer, no re-teaching; marking as from `secure` up. `record` each node; the integrative problem counts for every node it genuinely tests.
 - Close with the progress line and the failed nodes by name. Session file `YYYY-MM-DD <COURSE> Unit <N> test.md`, no plan diagram.
 
-**Module final:** `teach <COURSE> <module> final`, on request: the same across the module, at most 8 node questions, 2 integrative problems, one teach-back.
+**Module final:** `teach <COURSE> <module> final`, on request: the same across the module, at most 8 node questions and 2 integrative problems.
 
-**Concept grill:** the last stage of every course's Roadmap (its `## Concept grill` section says how many nodes are ready). `quiz <COURSE> grill [n]` (default 15), whatever is due: rapid-fire questions on concepts only across every node at `learning` or above, from `grill <COURSE> --limit n` (weakest first, interleaved across modules, relearn-list notes left out): definitions with every hypothesis, when to use which, true or false with a one-line reason, `twin` and `reverse` questions. No computations, no proofs, no topic labels. Marking as from `secure` up; `record` each with its confidence and cue; close with the misses by name.
+**Concept grill:** the last stage of every course's Roadmap (its `## Concept grill` section says how many nodes are ready). `quiz <COURSE> grill [n]` (default 15), whatever is due: rapid-fire questions on concepts only across every node at `learning` or above, from `grill <COURSE> --limit n` (weakest first, interleaved across modules, relearn-list notes left out): definitions with every hypothesis, when to use which, true or false with a one-line reason, `twin` and `reverse` questions. No computations, no proofs, no topic labels. Marking as from `secure` up; `record` each with its cue; close with the misses by name.
 
 **Mock exam:** for a course that is mostly learnt, when ordinary questions have become too easy. `quiz <COURSE> mock [n | paper] [topics]` (default one question): long, exam-style, multi-part questions that each join several topics, from the course's bank `Courses/<CODE>/<CODE> Mock Questions.md` (`type: reference`).
 
 - **The bank is filled only when the learner asks,** with `quiz <COURSE> mock build [n] [topics]`. If it is missing, empty or has nothing unused that fits, say so in one line, offer `mock build`, and stop: never make up a mock question on the spot, and write nothing.
 - **Building:** questions in the style, length and marks per part of the Exam Profile, at its hardest level or above, each joining two or more units. Sources and limits as in Grounding and trust (generated from the notes, or, only when Teaching Style turns them on, mirrored past-paper questions with new numbers, labelled "(past-paper style)"; never a paper's own numbers, never coursework). Solve each in full and check it in Python before saving. Each entry holds the question with its marks, the nodes each part tests, where its style came from, `used:` (empty), and the solution and mark scheme folded away (a collapsed callout in Obsidian, a `<details>` block in plain mode). In chat, say only how many were added and which topics they cover, never a question or a solution.
 - **Sitting:** exam conditions. Only unused questions, with marks and the time each should take at the exam's pace, no topic labels and no hints; the learner works on paper and sends a photo or types it up. `paper` is a full mock paper in the Exam Profile's shape and time, all questions at once, built from the bank (real past papers stay the learner's own timed practice).
-- **Marking:** to the course's marking rules in Teaching Style, part by part out of the printed marks, pointing at the first wrong or unjustified line; method marks carry through a slip. The solution only after the attempt, on `SOLUTION PLEASE`. `record` each node by the part that tested it (cue `combined`), except a node whose pass would make it `mastered`: that still needs its teach-back. Set `used:` to the date. Close with the marks, the time against the target if given, and the weakest topic.
+- **Marking:** to the course's marking rules in Teaching Style, part by part out of the printed marks, pointing at the first wrong or unjustified line; method marks carry through a slip. The solution only after the attempt, on `SOLUTION PLEASE`. `record` each node by the part that tested it (cue `combined`). Set `used:` to the date. Close with the marks, the time against the target if given, and the weakest topic.
 
-**Teach-back for mastered.** When a `secure` node is due and a pass would make it `mastered` (21 days since `mastery_since`), its review question is a teach-back.
+**Teach-back** (the Feynman method). `secure` is enough for most nodes; `mastered` is a bonus the engine gives only for a teach-back (`record --result pass --teach-back`, once a node has been `secure` for 21 days, shown as `teach_back: true` in `due`).
+
+- **Do not prompt for one,** and do not mention the flag, except when the learner asks ("teach back X"), when the course has no overdue reviews left, or for bookwork or a central result the Exam Profile shows being asked for in most papers. Even then at most **one** per review, last, and they can skip it. Every other flagged node gets an ordinary question and stays `secure`.
+- **Ask:** "Explain X to a friend who has not taken the course", in plain words, from memory, 3 to 5 sentences: what it is for, why it works, and one condition with what goes wrong without it.
+- **Mark the understanding, not the wording.** A gap gets one plain follow-up question, and a good answer to it is a pass. A small piece still missing is a slip; a wrong idea is a fail.
+
+**Method drill:** `quiz <COURSE> which [n]` (default 10), whatever is due. Quick recognition, no working: each item is a short problem stem, and the learner gives the **method, the condition it needs, and the first line or set-up**. Never ask for the calculation or the final value.
+
+- **When:** once a course has several methods at `learning` or above to choose between, mixed across units, since choosing is the point. Best in the last weeks before an exam, beside timed questions, not instead of them.
+- **Choosing:** aim at look-alikes the learner confuses (the course's Slip Sheet and `imported method or number` lines first), with near-miss twins in the same list but not side by side, and one stem where the obvious method's condition fails. Fresh stems from the notes, never a mock bank question.
+- **Marking:** right method and condition is a pass (cue `twin`, or `setting` where there is no twin); the condition missing is a slip; the wrong method is a fail, with one line on the feature that decides.
+
+**Slip Sheet:** one page per examined course, `Courses/<CODE>/<CODE> Slip Sheet.md` (`type: reference`), of the mistakes the learner actually repeats, each as the trap and then the fix, to read before a paper. `quiz <COURSE> slips` shows it, or writes it from the Error Log and the Learner Model if there is none. At a session's close, add a line only for a slip that has repeated or a wrong tool, merge it with an existing line where it fits, and take out one they have since got right twice. About 15 lines.
 
 ## Proof track
 
@@ -238,19 +259,21 @@ Proofs are learned, not recalled: lock-ins and `quiz` ask only a proof's key ide
 
 Implemented by `record`; stated so the rules are visible.
 
-- `unseen` to `learning` on a first lock-in pass; to `secure` on a pass 3 or more days later; to `mastered` on a pass 21 or more days after `secure`.
-- Intervals climb one rung per pass: 1, 3, 7, 21, 60 days. Any fail resets to 1 day. The level drops only on the **second fail in a row**; a pass resets the streak.
-- **Confidence shapes a pass:** at low (2) the rung and the level stay put, since a guess is not evidence (a first pass still makes an `unseen` node `learning`); at high (5) the rung moves up two; mid (3) or none is normal. A fail ignores it.
+- `unseen` to `learning` on a first lock-in pass; to `secure` on a pass 3 or more days later; to `mastered` on a teach-back 21 or more days after `secure` (optional: Teach-back).
+- Intervals climb one rung per pass: 1, 3, 7, 21, 60 days. Any fail resets to 1 day. The level drops only on the **second fail in a row**; a pass resets the streak. A slip changes neither level nor rung.
+- **A `?` holds a pass:** the rung and the level stay put, since a guess is not evidence (a first pass still makes an `unseen` node `learning`). Every other pass climbs one rung.
+- **Late but easy** (the engine does it): when the last two attempts at a node were both clean passes, a pass after a long wait earns the wait (right after 30 days: due in 21, not 3). Any slip, fail or `?` in those two, and it climbs one rung as usual.
 - **Exams.** Exam dates go in the `## Exams` table of `Timetable.md` (`| Course | Exam |`). A review that would land after exam day minus 2 is pulled into the last week (exam minus 7 to minus 2), and the rung is unchanged. Within 21 days `due` shows the course with `revision: true`: **revision mode** offers a module final per module before new material, and the proof track for due proofs.
 - **On-request modules.** A module whose MOC has `on_request: true` is studied only when the learner asks (`teach <COURSE> <module>`): `next` never picks its nodes and counts them as met prerequisites. Once studied, its reviews come round as usual.
 - **Learn first when behind** (per course): while a unit of the course being taught has had its lectures and is unstarted (on-request modules never count), `teach` on that course keeps its warm-up to 2 questions and spends the session on those units, and "what next" for that course puts `teach` ahead of `quiz`. Other courses' reviews are unaffected, and `quiz` always runs when the learner asks for it.
+- **One course per tab.** In a study app tab set to one course, warm-ups, reviews and reminders come from that course only (`due <COURSE>`). Courses mix in `quiz mixed`, `teach proofs` and a general tab or terminal.
 - **Warm-up:** every `teach` opens with 2 or 3 retrieval questions from `due mixed --order recent`, chosen as below with stale items only when no fresh one is left, across courses, **no course, module or topic labels** anywhere. Name the node after the verdict. Each counts as a review.
 
 **Choosing reviews.** The aim is keeping to the spaced repetition plan, so reviews falling due on schedule take most of each batch, the most recently learnt or reviewed first: learning feeds straight into recall.
 
 - **Recent first.** Draw with `due --order recent`: due redos not marked `stale` lead (mistakes from the last two weeks), newest first, then the fresh due nodes in order.
-- **About one place in four is long overdue.** A `stale` item may still be known, so it stays in the reviews as an ordinary question, mixed in among the fresh ones: about one place in four of a batch (2 of 8, 5 of 20, none needed under 4), more when fresh items run short. Stale items are one group, unordered by age; `--stale K` already spreads them across courses and units (ask for `--limit <n + 10> --stale <n>` and take what the batch needs).
-- **No repeats from yesterday.** The engine does not filter this, so do it when choosing. For a node with `last_quizzed` yesterday: one first learnt yesterday (`learning`, `mastery_since` yesterday) still comes back, as that is the pipeline; one missed yesterday (`last_result: fail`; not `fail_streak`, which resets on a second miss) goes in at most 2 per batch (1 in a warm-up), in a clearly different form; any other pass, low confidence included, waits until the next day. Held items stay due and are never recorded. Ask `due` for about 10 more than needed, so held items do not shorten the batch.
+- **About one place in four is long overdue.** A `stale` item may still be known, so it stays in the reviews as an ordinary question, mixed in among the fresh ones: about one place in four of a batch (2 or 3 of 10, 5 of 20, none needed under 4), more when fresh items run short. Stale items are one group, unordered by age; `--stale K` already spreads them across courses and units (ask for `--limit <n + 10> --stale <n>` and take what the batch needs).
+- **No repeats from yesterday.** The engine does not filter this, so do it when choosing. For a node with `last_quizzed` yesterday: one first learnt yesterday (`learning`, `mastery_since` yesterday) still comes back, as that is the pipeline; one missed yesterday (`last_result: fail`; not `fail_streak`, which resets on a second miss) goes in at most 2 per batch (1 in a warm-up), in a clearly different form; any other pass, one marked `?` included, waits until the next day. A slip yesterday (`last_result: slip`) is exempt: its one-piece check is asked today and does not count towards the limit. Held items stay due and are never recorded. Ask `due` for about 10 more than needed, so held items do not shorten the batch.
 - **Only a miss goes to relearning.** A missed review comes back on the ladder as usual; a stale item missed is also offered for `teach <COURSE> relearn`.
 - **Relearn on request.** When the learner says they need to relearn something ("I need to relearn X", "I've lost X"), in a quiz, a lesson or ordinary chat, run `relearn add` at once with the notes it covers: the node just asked about and the nodes of the same idea from `graph` (a whole unit only if they name the unit). Name them in one line so they can correct it (`relearn drop`). Reviews, their redos and the grill then leave them out, the rest of the current batch included: drop any not yet answered. They return after a recorded pass in `teach <COURSE> relearn`. "Might need to relearn" counts unless the same message shows they know it; a wrong answer alone does not, since a miss returns by itself.
 - **Check the gaps.** The week ahead ends with one line from `stats --since <28 days ago>`: the pass rate per gap and per cue class, each with 10 or more attempts. The target is 85 to 90% (under 80: the gap is too long; over 95: it could be longer). Report it; the ladder itself changes only in the engine (LEARNING-METHOD.md).
@@ -263,7 +286,7 @@ Implemented by `record`; stated so the rules are visible.
 - [date:: 2026-01-30] [course:: COURSE101] [node:: Boole's Inequality] [category:: missing hypothesis] [redo:: 2026-02-06] What they did: ... First wrong line: "..." Cue they should have noticed: ...
 ```
 
-- `category`: `logic`, `missing hypothesis`, `algebra`, `imported method or number`, `misread question`, `note error`, `overconfidence`.
+- `category`: `logic`, `missing hypothesis`, `algebra`, `imported method or number`, `misread question`, `note error`, `slip` (`overconfidence` appears only in older logs).
 - `redo`: 3 days for a misread question, 7 for a conceptual error. Plain node names, never links; maths in LaTeX.
 - When a redo is done, append ` [redone:: YYYY-MM-DD]`; nothing else in old entries changes.
 
@@ -275,7 +298,7 @@ Implemented by `record`; stated so the rules are visible.
 
 `stage` is the stage attempted; "Where it broke" is the first step that failed or needed help ("none" if clean). Never edit old lines.
 
-**Session file** `Courses/_learning/sessions/YYYY-MM-DD <COURSE> <topic>.md`, frontmatter `title`, `type: session`, `course`, `date`, `status: open|complete`, `mode: full|fast` (full if absent), `stopped_at: "<node>, rung <n>"`, `nodes`, `results: {passed: [], failed: [], reviews: {passed: n, failed: n}}`, `created`, `updated`. Body: the probe's `Edge:` lines, the plan as a small Mermaid diagram (plain labels), one section per node (questions with their cue class, answers, confidence, verdict, errors), then next steps.
+**Session file** `Courses/_learning/sessions/YYYY-MM-DD <COURSE> <topic>.md`, frontmatter `title`, `type: session`, `course`, `date`, `status: open|complete`, `mode: full|fast` (full if absent), `stopped_at: "<node>, rung <n>"`, `nodes`, `results: {passed: [], failed: [], reviews: {passed: n, failed: n}}`, `created`, `updated`. Body: the probe's `Edge:` lines, the plan as a small Mermaid diagram (plain labels), one section per node (questions with their cue class, answers, verdict, errors), then next steps.
 
 **Learner Model** (`Courses/_learning/Learner Model.md`): a background record of how the learner holds each node, so a review after a long gap does not start cold. Never shown or mentioned in chat unless they ask. When a node's answers or reasoning in a session showed how they think about it (a picture, a framing, a rule of thumb, a chain, a confusion), append one line at the session's close:
 

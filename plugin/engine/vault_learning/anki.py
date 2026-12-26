@@ -9,7 +9,7 @@ due reviews away from the computer.
   pull: Anki syncs, then each card's FIRST answer is recorded through the same
         path as `record`, dated the day it was answered, and the card is deleted.
         Again = fail; Hard = pass at confidence 2 (rung stays); Good = pass;
-        Easy = pass at confidence 5 (two rungs up). A card whose node was already
+        Easy = pass at confidence 5 (as Good). A card whose node was already
         recorded that day or later (at the computer) is deleted without recording.
 
 Proof notes are never pushed: proofs are written on paper, on the proof track.

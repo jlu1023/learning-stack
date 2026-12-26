@@ -99,7 +99,7 @@ def test_push_then_pull_records_the_first_answer_and_deletes_the_card(vault, cap
                                 "confidence": 5, "date": str(day(3))}]       # the first answer was Easy
     assert out["waiting"] == 1 and a not in fake.notes
     _, show = _run(vault, "show", "Alpha", capsys=capsys)
-    assert show["state"]["last_quizzed"] == str(day(3)) and show["state"]["review_interval"] == 7
+    assert show["state"]["last_quizzed"] == str(day(3)) and show["state"]["review_interval"] == 3
     assert read_log(Vault(vault))[-1]["source"] == "anki"
 
 
